@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: expect the runtime model comparison tool in the tool list
 """Exercise an unpacked Windows portable bundle with a separate Cubism session."""
 import argparse
 import asyncio
@@ -207,7 +211,7 @@ async def exercise(spec, env, work, legacy, expected_version, probe, preview_por
     async with stdio_client(config) as (r,w), ClientSession(r,w) as mcp:
         await mcp.initialize()
         definitions = {tool.name: tool.model_dump(mode='json') for tool in (await mcp.list_tools()).tools}
-        assert len(definitions) == 93
+        assert len(definitions) == 94
         successful = set()
 
         async def invoke(op, *, reject=None, **kwargs):

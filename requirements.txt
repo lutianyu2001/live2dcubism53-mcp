@@ -1,3 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: add numpy and pillow for the runtime model comparison
 mcp>=1.30,<2
 pydantic>=2.11,<3
 websockets>=15,<17
+numpy>=2,<3
+pillow>=11,<13

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
 # SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 # SPDX-License-Identifier: MIT AND Apache-2.0
-# Modified by Tianyu (Sky) Lu in 2026: add the export and deformer opacity options
+# Modified by Tianyu (Sky) Lu in 2026: add the runtime model comparison tool and the export and deformer opacity options
 """MCP for the in-process adapter for verified Cubism 5.3 builds."""
 from __future__ import annotations
 import asyncio
@@ -14,7 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from bridge.client import call
 from bridge.connect import connect_editor
 from bridge.dispatch import RequestChannel
+from bridge.moc3 import compare as compare_models
 from bridge.preview import CanvasPreview
+from bridge.settings import workspace
 
 preview_client = None
 editor_requests = None
@@ -945,6 +947,33 @@ async def cubism_native_export_runtime_model(document_uid: str, directory: str, 
     return await native('export_runtime_model', document_uid=document_uid, directory=directory, name=name,
                         execution=execution, request_id=request_id, target_version=target_version,
                         export_hidden_parts=export_hidden_parts, export_hidden_meshes=export_hidden_meshes)
+
+
+
+def workspace_file(value: str, suffixes: tuple[str, ...]):
+    path = (workspace() / value).resolve()
+    if not path.is_relative_to(workspace().resolve()):
+        raise ValueError(f'Path is outside the workspace: {value}')
+    if not path.name.endswith(suffixes) or not path.is_file():
+        raise ValueError(f'Expected an existing {" or ".join(suffixes)} file: {value}')
+    return path
+
+
+@mcp.tool()
+async def cubism_native_compare_runtime_models(old_model: str, new_model: str,
+                                               compare_textures: bool = True) -> dict[str, Any]:
+    """Compare two exported runtime models (.model3.json, or .moc3) object by object, without the editor.
+
+    Use it after an export to see exactly what changed against an earlier export. Objects are matched by ID:
+    canvas, parameters, parts, deformers, ArtMeshes (hierarchy, keys, keyform shapes, opacities, draw orders,
+    colors, masks, triangles) and glues. Objects keyed on the same parameters with other keys are listed under
+    keys_changed, with whether their keyforms at the shared keys are identical. compare_textures also compares
+    the atlas pixels inside each ArtMesh's triangles, following materials that moved on the atlas.
+    identical_except_changed_keys sums it up.
+    """
+    old = workspace_file(old_model, ('.model3.json', '.moc3'))
+    new = workspace_file(new_model, ('.model3.json', '.moc3'))
+    return await asyncio.to_thread(compare_models, old, new, compare_textures)
 
 
 @mcp.tool()

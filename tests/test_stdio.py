@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: expect the runtime model comparison tool in the tool list
 """Exercise the MCP transport and preview protocol using local test servers."""
 from __future__ import annotations
 
@@ -65,7 +69,7 @@ class StdioTest(unittest.IsolatedAsyncioTestCase):
                 async with stdio_client(options) as (reader, writer), ClientSession(reader, writer) as session:
                     await session.initialize()
                     listing = await session.list_tools()
-                    self.assertEqual(len({tool.name for tool in listing.tools}), 93)
+                    self.assertEqual(len({tool.name for tool in listing.tools}), 94)
                     self.assertIsNone(listing.nextCursor)
                     result = await session.call_tool('cubism_native_status', {})
                     self.assertTrue(result.structuredContent['editor_thread'])
