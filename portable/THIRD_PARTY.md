@@ -1,7 +1,8 @@
 # Third-party components in the Windows x64 ZIP
 
-The bridge source and adapter are MIT-licensed. The ZIP includes the following
-separately licensed runtimes and dependencies.
+The bridge source and adapter are licensed under the Apache License 2.0, and the
+code they are forked from under the MIT License (LICENSE and LICENSES/ in the ZIP).
+The ZIP includes the following separately licensed runtimes and dependencies.
 
 - CPython 3.13.17, supplied by the Python Software Foundation. Its license and
   bundled component notices are in runtime/python/LICENSE.txt. Source and
