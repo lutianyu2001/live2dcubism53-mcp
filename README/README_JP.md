@@ -1,4 +1,4 @@
-# Cubism 5.3 Native MCP
+# Live2D Cubism 5.3 MCP
 
 <p align="right">
     <a href="../README.md">English</a> | <a href="./README_CN.md">中文</a> | <strong>日本語</strong>
@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Cubism 5.3 Native MCP は、Windows、macOS、Linux（Wine 経由）で Live2D Cubism Editor 5.3.03 と 5.3.04 を操作する MCP stdio サーバーです。94 個のツールが、起動中のエディタのプロセス内でモデリング、アニメーション、物理演算、レンダリング、書き出しの各機能を呼び出します。書き出したランタイムモデルの比較は、エディタなしで行えます。キャンバスのプレビューには Cubism 公式のローカル WebSocket API を使用します。
+Live2D Cubism 5.3 MCP は、Windows、macOS、Linux（Wine 経由）で Live2D Cubism Editor 5.3.03 と 5.3.04 を操作する MCP stdio サーバーです。94 個のツールが、起動中のエディタのプロセス内でモデリング、アニメーション、物理演算、レンダリング、書き出しの各機能を呼び出します。書き出したランタイムモデルの比較は、エディタなしで行えます。キャンバスのプレビューには Cubism 公式のローカル WebSocket API を使用します。
 
 このプロジェクトは、[@OranImp](https://github.com/OranImp) による [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) のフォークで、主にメンテナー個人が macOS で使うために保守しています。最も多くテストしているプラットフォームも macOS です。
 
@@ -55,8 +55,8 @@ Python パッケージ（`requirements.txt` からインストール）：
    macOS と Linux：
 
    ```bash
-   git clone https://github.com/lutianyu2001/cubism53-native-mcp
-   cd cubism53-native-mcp
+   git clone https://github.com/lutianyu2001/live2dcubism53-mcp
+   cd live2dcubism53-mcp
    python3 -m venv .venv
    .venv/bin/python -m pip install -r requirements.txt
    ```
@@ -64,8 +64,8 @@ Python パッケージ（`requirements.txt` からインストール）：
    Windows：
 
    ```powershell
-   git clone https://github.com/lutianyu2001/cubism53-native-mcp
-   cd cubism53-native-mcp
+   git clone https://github.com/lutianyu2001/live2dcubism53-mcp
+   cd live2dcubism53-mcp
    py -3 -m venv .venv
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
    ```

@@ -1,4 +1,4 @@
-# Cubism 5.3 Native MCP
+# Live2D Cubism 5.3 MCP
 
 <p align="right">
     <strong>English</strong> | <a href="./README/README_CN.md">中文</a> | <a href="./README/README_JP.md">日本語</a>
@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Cubism 5.3 Native MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03 and 5.3.04 on Windows, macOS, and Linux (through Wine). Its 94 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models without the editor. Canvas preview goes through Cubism's official local WebSocket API.
+Live2D Cubism 5.3 MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03 and 5.3.04 on Windows, macOS, and Linux (through Wine). Its 94 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models without the editor. Canvas preview goes through Cubism's official local WebSocket API.
 
 This project is a fork of [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) by [@OranImp](https://github.com/OranImp), maintained mainly for the maintainer's personal use on macOS. macOS is the platform it is tested on most.
 
@@ -55,8 +55,8 @@ Python packages (installed from `requirements.txt`):
    macOS and Linux:
 
    ```bash
-   git clone https://github.com/lutianyu2001/cubism53-native-mcp
-   cd cubism53-native-mcp
+   git clone https://github.com/lutianyu2001/live2dcubism53-mcp
+   cd live2dcubism53-mcp
    python3 -m venv .venv
    .venv/bin/python -m pip install -r requirements.txt
    ```
@@ -64,8 +64,8 @@ Python packages (installed from `requirements.txt`):
    Windows:
 
    ```powershell
-   git clone https://github.com/lutianyu2001/cubism53-native-mcp
-   cd cubism53-native-mcp
+   git clone https://github.com/lutianyu2001/live2dcubism53-mcp
+   cd live2dcubism53-mcp
    py -3 -m venv .venv
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
    ```
