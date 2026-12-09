@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: look for the editor and keep profiles outside Windows
 """Configure the portable installation and start the common MCP stdio entry."""
 from __future__ import annotations
 
@@ -10,17 +14,22 @@ import re
 import socket
 import subprocess
 import sys
-import winreg
 
 from bridge.connect import bridge_identity, editor_pid, portable_runtime, requested_pid
 from bridge.editor_versions import SUPPORTED_VERSIONS, verify_editor
-from bridge.settings import ROOT, windows_powershell, write_json, write_text_atomic
+from bridge.settings import IS_WINDOWS, ROOT, local_data, windows_powershell, write_json, write_text_atomic
 
 SERVER_NAME = 'cubism53-native-mcp'
 PROFILE_ID = re.compile(r'[A-Za-z0-9_-]{1,40}')
 
 
 def editor_candidates():
+    if not IS_WINDOWS:
+        for folder in (Path('/Applications'), Path.home() / 'Applications'):
+            yield from sorted(folder.glob('Live2D Cubism*'))
+        return
+    import winreg
+
     query = r"""Get-CimInstance Win32_Process -Filter "Name = 'java.exe' OR Name = 'javaw.exe'" |
         Where-Object { $_.CommandLine -match 'com\.live2d\.cubism\.CECubismEditorApp' } |
         Sort-Object @{Expression = { "$($_.ProcessId)" -ne $env:CUBISM53_EDITOR_PID }}, ProcessId |
@@ -137,7 +146,7 @@ def port(value):
 def setup(args):
     if not PROFILE_ID.fullmatch(args.profile):
         raise ValueError('Profile must have 1–40 ASCII letters, digits, underscores or hyphens')
-    folder = (Path(args.profile_root or os.environ['LOCALAPPDATA']) /
+    folder = (Path(args.profile_root or local_data()) /
               'Cubism53MCP' / 'profiles' / args.profile).resolve()
     path = folder / 'settings.json'
     old = json.loads(path.read_text(encoding='utf8')) if path.is_file() else {}

@@ -1,9 +1,16 @@
-"""Exact Windows editor builds and their version-specific Java symbols."""
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: locate the editor JAR per platform and accept an unlisted JAR as a declared build
+"""Exact editor builds and their version-specific Java symbols."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
+import os
 from pathlib import Path
+
+from .settings import editor_jar
 
 
 @dataclass(frozen=True)
@@ -36,7 +43,13 @@ def file_digest(path: Path) -> str:
 
 
 def verify_editor(home: Path) -> EditorBuild:
-    digest = file_digest(home / 'app/lib/Live2D_Cubism.jar')
-    if digest not in BY_HASH:
-        raise RuntimeError(f'Unsupported Cubism editor JAR: {digest}. Supported Windows builds: {SUPPORTED_VERSIONS}')
-    return BY_HASH[digest]
+    digest = file_digest(editor_jar(home))
+    if digest in BY_HASH:
+        return BY_HASH[digest]
+    # A JAR whose checksum is not listed is used only when the user names the build whose symbols it has.
+    declared = os.environ.get('CUBISM53_EDITOR_BUILD')
+    for build in BUILDS:
+        if build.version == declared:
+            return replace(build, sha256=digest)
+    raise RuntimeError(f'Unsupported Cubism editor JAR: {digest}. Supported builds: {SUPPORTED_VERSIONS}. '
+                       'Set CUBISM53_EDITOR_BUILD to one of them if this JAR has that build\'s classes.')

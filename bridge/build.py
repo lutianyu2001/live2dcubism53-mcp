@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: build on macOS and Linux, with any JDK from 17 on, and add the startup agent entry point
 """Build the adapter against a verified local Cubism Editor installation."""
 from __future__ import annotations
 
@@ -15,16 +19,16 @@ from tempfile import TemporaryDirectory
 import time
 
 from .editor_versions import EditorBuild, verify_editor
-from .settings import ROOT, editor_home, state_directory
+from .settings import (IS_WINDOWS, IS_WINE, ROOT, editor_home, editor_libraries, executable, state_directory,
+                       try_lock, unlock)
 
 PROTOCOL_VERSION = 3
-MANIFEST = 'Manifest-Version: 1.0\nAgent-Class: cubism53.mcp.BootstrapV3\n\n'
+MANIFEST = ('Manifest-Version: 1.0\nAgent-Class: cubism53.mcp.BootstrapV3\n'
+            'Premain-Class: cubism53.mcp.BootstrapV3\n\n')
 
 
 @contextmanager
 def build_lock():
-    import msvcrt
-
     state = state_directory()
     state.mkdir(parents=True, exist_ok=True)
     with (state / 'build.lock').open('a+b') as stream:
@@ -32,7 +36,7 @@ def build_lock():
         while True:
             stream.seek(0)
             try:
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                try_lock(stream)
                 break
             except OSError as error:
                 if time.monotonic() >= deadline:
@@ -42,7 +46,7 @@ def build_lock():
             yield
         finally:
             stream.seek(0)
-            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            unlock(stream)
 
 
 def jdk_bin() -> Path:
@@ -52,17 +56,21 @@ def jdk_bin() -> Path:
     if not configured and (javac := shutil.which('javac')):
         candidates.append(Path(javac).parent)
     for bin_path in candidates:
-        if all((bin_path / exe).is_file() for exe in ('javac.exe', 'java.exe', 'jar.exe')):
-            check = subprocess.run([str(bin_path / 'javac.exe'), '-version'],
+        if all((bin_path / executable(tool)).is_file() for tool in ('javac', 'java', 'jar')):
+            check = subprocess.run([str(bin_path / executable('javac')), '-version'],
                                    capture_output=True, text=True, timeout=10)
-            if check.returncode == 0 and re.match(r'javac 17(?:[.\s]|$)', check.stdout.strip()):
+            version = re.match(r'javac (\d+)', check.stdout.strip())
+            # The adapter is compiled with --release 17, which any JDK from 17 on can do.
+            if check.returncode == 0 and version and int(version.group(1)) >= 17:
                 return bin_path
-    raise FileNotFoundError('Set CUBISM53_JDK_HOME to a JDK 17 installation, or put JDK 17 on PATH')
+    raise FileNotFoundError('Set CUBISM53_JDK_HOME to a JDK 17 or newer installation, or put one on PATH')
 
 
 def adapter_sources(editor: EditorBuild) -> tuple[dict[str, str], str]:
     sources = {path.name: editor.adapt_source(path.name, path.read_text(encoding='utf8'))
-               for path in sorted((ROOT / 'java').glob('*.java'))}
+               for path in sorted([*(ROOT / 'java').glob('*.java'),
+                                   *(ROOT / 'java' / ('windows' if IS_WINDOWS or IS_WINE else 'posix')).glob('*.java')],
+                                  key=lambda path: path.name)}
     metadata = (
         'package cubism53.mcp;\n'
         'final class NativeBridgeBuild {\n'
@@ -80,7 +88,7 @@ def adapter_sources(editor: EditorBuild) -> tuple[dict[str, str], str]:
 
 def build(home: Path, bin_path: Path, editor: EditorBuild | None = None) -> Path:
     editor = editor or verify_editor(home)
-    libraries = home / 'app/lib'
+    libraries = editor_libraries(home)
     sources, identity = adapter_sources(editor)
     state = state_directory()
     agent = state / f'cubism53-mcp-{editor.version}-{identity[:16]}.jar'
@@ -93,13 +101,13 @@ def build(home: Path, bin_path: Path, editor: EditorBuild | None = None) -> Path
         for name, source in sources.items():
             (folder / name).write_text(source, encoding='utf8', newline='\n')
         classpath = os.pathsep.join([str(libraries / '*'), str(libraries / 'jogl/*')])
-        subprocess.run([str(bin_path / 'javac.exe'), '--release', '17', '-encoding', 'UTF-8',
+        subprocess.run([str(bin_path / executable('javac')), '--release', '17', '-encoding', 'UTF-8',
                         '-classpath', classpath, '-d', str(classes), *[str(folder / name) for name in sources]],
                        check=True, stdout=sys.stderr, timeout=60)
         manifest_path = folder / 'MANIFEST.MF'
         manifest_path.write_text(MANIFEST, encoding='ascii', newline='\n')
         package = folder / agent.name
-        subprocess.run([str(bin_path / 'jar.exe'), '--create', '--file', str(package),
+        subprocess.run([str(bin_path / executable('jar')), '--create', '--file', str(package),
                         '--manifest', str(manifest_path), '-C', str(classes), '.'],
                        check=True, stdout=sys.stderr, timeout=15)
         package.replace(agent)

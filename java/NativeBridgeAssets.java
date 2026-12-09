@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: MIT AND Apache-2.0
+// Modified by Tianyu (Sky) Lu in 2026: move the Windows directory lock out into a class per platform
 package cubism53.mcp;
 
 import com.live2d.cubism.CEAppCtrl;
@@ -24,9 +28,6 @@ import com.live2d.type.CAffine;
 import com.live2d.undo.GroupUndo;
 import com.live2d.undo.LambdaUndo;
 import com.live2d.undo.SimpleUndo;
-import com.sun.jna.platform.win32.Kernel32;
-import com.sun.jna.platform.win32.WinBase;
-import com.sun.jna.platform.win32.WinNT;
 import java.awt.image.BufferedImage;
 import java.awt.geom.Rectangle2D;
 import java.io.IOException;
@@ -143,29 +144,28 @@ final class NativeBridgeAssets {
             throw new IllegalArgumentException("Invalid file basename: " + name);
     }
 
-    // Windows directory handles held without FILE_SHARE_DELETE prevent replacement by a junction
-    // between validation and the native writer or final move.
+    // The platform's NativeBridgeDirectoryLock keeps each directory from being replaced
+    // between validation and the native writer or final move, where the system can.
     static final class DirectoryGuard implements AutoCloseable {
-        private final List<WinNT.HANDLE> handles = new ArrayList<>();
+        private final List<AutoCloseable> handles = new ArrayList<>();
 
         void lock(Path directory) throws IOException {
-            if (com.sun.jna.Platform.isWindows()) {
-                var kernel = Kernel32.INSTANCE;
-                var handle = kernel.CreateFile(directory.toString(), WinNT.FILE_LIST_DIRECTORY,
-                    WinNT.FILE_SHARE_READ | WinNT.FILE_SHARE_WRITE, null, WinNT.OPEN_EXISTING,
-                    WinNT.FILE_FLAG_BACKUP_SEMANTICS | WinNT.FILE_FLAG_OPEN_REPARSE_POINT, null);
-                if (WinBase.INVALID_HANDLE_VALUE.equals(handle))
-                    throw new IOException("Cannot secure output directory " + directory + " (Win32 error " + kernel.GetLastError() + ")");
-                handles.add(handle);
+            var handle = NativeBridgeDirectoryLock.hold(directory);
+            if (handle != null) handles.add(handle);
+            try {
+                if (!Files.readAttributes(directory, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isDirectory()
+                        || !directory.equals(directory.toRealPath()))
+                    throw new IOException("Output directory changed or resolves through a link: " + directory);
+            } catch (FileSystemException error) {
+                if (!NativeBridgeDirectoryLock.isMountPoint(error)) throw error;
             }
-            if (!Files.readAttributes(directory, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isDirectory()
-                    || !directory.equals(directory.toRealPath()))
-                throw new IOException("Output directory changed or resolves through a link: " + directory);
         }
 
         @Override public void close() {
-            for (int index = handles.size() - 1; index >= 0; index--)
-                Kernel32.INSTANCE.CloseHandle(handles.get(index));
+            for (int index = handles.size() - 1; index >= 0; index--) {
+                try { handles.get(index).close(); }
+                catch (Exception ignored) { }
+            }
         }
     }
 

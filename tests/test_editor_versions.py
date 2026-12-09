@@ -1,4 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: make the tests independent of the platform and cover the declared build
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,9 +12,16 @@ from unittest.mock import patch
 from bridge.build import PROTOCOL_VERSION
 from bridge.connect import bridge_identity, portable_runtime
 from bridge.editor_versions import BUILDS, file_digest, verify_editor
+from bridge.settings import executable
 
 
 class EditorVersionsTest(unittest.TestCase):
+    def setUp(self):
+        for patcher in (patch('bridge.editor_versions.editor_jar', return_value=Path('editor.jar')),
+                        patch.dict(os.environ, {}, clear=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_identifies_supported_hashes_and_rejects_unknown(self):
         for build in BUILDS:
             with self.subTest(build=build.version), patch('bridge.editor_versions.file_digest', return_value=build.sha256):
@@ -18,6 +30,15 @@ class EditorVersionsTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Unsupported Cubism editor JAR'):
                 verify_editor(Path('editor'))
 
+    def test_unlisted_jar_is_accepted_only_as_a_declared_build(self):
+        with patch('bridge.editor_versions.file_digest', return_value='0' * 64):
+            with patch.dict(os.environ, {'CUBISM53_EDITOR_BUILD': BUILDS[0].version}):
+                build = verify_editor(Path('editor'))
+                self.assertEqual((build.version, build.sha256), (BUILDS[0].version, '0' * 64))
+            with patch.dict(os.environ, {'CUBISM53_EDITOR_BUILD': '9.9.99'}):
+                with self.assertRaisesRegex(RuntimeError, 'Unsupported Cubism editor JAR'):
+                    verify_editor(Path('editor'))
+
     def test_portable_runtime_selects_and_checks_the_requested_adapter(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -25,7 +46,7 @@ class EditorVersionsTest(unittest.TestCase):
             (app / 'adapters').mkdir(parents=True)
             java = root / 'runtime/java/bin'
             java.mkdir(parents=True)
-            (java / 'java.exe').touch()
+            (java / executable('java')).touch()
             adapters = {}
             for build in BUILDS:
                 agent = app / 'adapters' / f'{build.version}.jar'

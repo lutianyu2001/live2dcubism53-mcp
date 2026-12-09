@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: make the test independent of the platform
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,7 +16,7 @@ class StateDirectoryTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             local = root / 'LocalAppData'
-            with patch.dict(os.environ, {'LOCALAPPDATA': str(local)}, clear=True):
+            with patch.dict(os.environ, {}, clear=True), patch('bridge.settings.local_data', return_value=local):
                 with patch('bridge.settings.ROOT', root / 'checkout-a'):
                     first = state_directory()
                 with patch('bridge.settings.ROOT', root / 'checkout-b'):

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: translate workspace paths for an editor under Wine and let a caller extend the editor deadline
 """Local client for the in-process Cubism adapter."""
 from __future__ import annotations
 
@@ -9,7 +13,7 @@ import socket
 import time
 
 from .build import PROTOCOL_VERSION
-from .settings import bridge_port, state_directory, workspace
+from .settings import IS_WINE, bridge_port, editor_path, state_directory, workspace
 
 
 PROTOCOL = f'CUBISM53-MCP/{PROTOCOL_VERSION}'.encode('ascii')
@@ -64,6 +68,17 @@ def authenticate(connection: socket.socket, token: str) -> bytes:
     return PROTOCOL + b' ' + proof(b'client') + b'\n'
 
 
+def editor_paths(value, root: str):
+    """Rewrite paths inside the workspace, wherever they are in the arguments, as the editor's JVM names them."""
+    if isinstance(value, dict):
+        return {key: editor_paths(item, root) for key, item in value.items()}
+    if isinstance(value, list):
+        return [editor_paths(item, root) for item in value]
+    if isinstance(value, str) and (value == root or value.startswith(root + '/')):
+        return editor_path(value)
+    return value
+
+
 def call(operation: str, *, response_timeout: float = 55, **arguments) -> dict:
     path = state_directory() / 'config.json'
     try:
@@ -72,6 +87,11 @@ def call(operation: str, *, response_timeout: float = 55, **arguments) -> dict:
         raise FileNotFoundError('Bridge state is missing. Run cubism_native_connect first.') from None
     if config['port'] != bridge_port() or config['workspace'] != str(workspace()):
         raise RuntimeError('Bridge state belongs to different settings. Choose a separate CUBISM53_BRIDGE_STATE.')
+    if IS_WINE:
+        arguments = editor_paths(arguments, str(workspace()))
+    if response_timeout > 55:
+        # The editor gives up 10 s before this side stops waiting for its answer.
+        arguments = {**arguments, 'deadline_seconds': int(response_timeout) - 10}
     request = json.dumps({**arguments, 'operation': operation}, ensure_ascii=False, allow_nan=False).encode('utf8')
     if len(request) > MAX_REQUEST_BYTES:
         raise ValueError('Native bridge request exceeds 32 MiB')

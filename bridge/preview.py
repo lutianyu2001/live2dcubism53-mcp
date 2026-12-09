@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: lock the registration file on every platform
 """Temporary canvas preview via the official local Cubism WebSocket API."""
 from __future__ import annotations
 
@@ -8,7 +12,7 @@ import uuid
 
 from websockets.asyncio.client import connect
 
-from .settings import port_from_env, state_directory, write_text_atomic
+from .settings import port_from_env, state_directory, try_lock, unlock, write_text_atomic
 
 PLUGIN_NAME = 'Cubism53 Native MCP'
 
@@ -81,8 +85,6 @@ class CanvasPreview:
 
     @asynccontextmanager
     async def registration_lock(self):
-        import msvcrt
-
         self.token_path.parent.mkdir(parents=True, exist_ok=True)
         with self.token_path.with_suffix('.lock').open('a+b') as stream:
             try:
@@ -90,7 +92,7 @@ class CanvasPreview:
                     while True:
                         stream.seek(0)
                         try:
-                            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                            try_lock(stream)
                             break
                         except OSError:
                             await asyncio.sleep(0.1)
@@ -100,7 +102,7 @@ class CanvasPreview:
                 yield
             finally:
                 stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                unlock(stream)
 
     async def ready(self):
         await self.connect()
