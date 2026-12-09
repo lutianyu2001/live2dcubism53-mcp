@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: package the license files and READMEs where they are, and check numpy and pillow
 """Build a Windows x64 ZIP with an adapter for every verified editor build."""
 from __future__ import annotations
 
@@ -100,11 +104,13 @@ def build_package(options):
         for name in ('server.py', 'launcher.py'):
             shutil.copyfile(ROOT / name, app / name)
         for source, name in (('portable/Setup.cmd', 'Setup.cmd'), ('LICENSE', 'LICENSE'),
-                             ('README.md', 'README.md'), ('README.en.md', 'README.en.md'),
-                             ('README.ja.md', 'README.ja.md'), ('VALIDATION.md', 'VALIDATION.md'),
+                             ('LICENSES/cubism53-native-mcp-MIT.txt', 'LICENSES/cubism53-native-mcp-MIT.txt'),
+                             ('README.md', 'README.md'), ('README/README_CN.md', 'README/README_CN.md'),
+                             ('README/README_JP.md', 'README/README_JP.md'), ('VALIDATION.md', 'VALIDATION.md'),
                              ('portable/THIRD_PARTY.md', 'THIRD_PARTY.md')):
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / source, folder / name)
-        subprocess.run([str(python / 'python.exe'), '-B', '-c', 'import mcp, pydantic, websockets, win32api; import server'],
+        subprocess.run([str(python / 'python.exe'), '-B', '-c', 'import mcp, numpy, PIL, pydantic, websockets, win32api; import server'],
                        cwd=folder, check=True)
         with zipfile.ZipFile(output, 'x', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
             for path in sorted(folder.rglob('*')):

@@ -1,205 +1,325 @@
 # Cubism 5.3 Native MCP
 
-**简体中文** · [English](README.en.md) · [日本語](README.ja.md)
+<p align="right">
+    <strong>English</strong> | <a href="./README/README_CN.md">中文</a> | <a href="./README/README_JP.md">日本語</a>
+</p>
 
-在 Windows x64 上通过 MCP stdio 操作 Live2D Cubism Editor **5.3.03** 和 **5.3.04**，共 93 个工具。桥接器在已运行的官方编辑器进程中调用原生建模、动画、物理、渲染和导出接口。画布预览工具使用 Cubism 官方本机 WebSocket API。
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-**v0.4.2 源码**为原生桥接加入双向认证，并修复预览重定向、文件输出路径和编辑参数溢出问题。两版编辑器均完成了 93 项工具回归。 [验证记录](VALIDATION.md)
+Cubism 5.3 Native MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03 and 5.3.04 on Windows, macOS, and Linux (through Wine). Its 94 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models without the editor. Canvas preview goes through Cubism's official local WebSocket API.
 
-## 下载
+This project is a fork of [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) by [@OranImp](https://github.com/OranImp), maintained mainly for the maintainer's personal use on macOS. macOS is the platform it is tested on most.
 
-当前发布的便携包为 `v0.4.1`。使用 `v0.4.2` 的修复可按下文从源码安装或构建便携包。
+## Table of Contents
 
-- [Windows x64 便携包 ZIP](https://github.com/OranImp/cubism53-native-mcp/releases/latest/download/Cubism53-Native-MCP-win-x64.zip)
-- [SHA-256 校验文件](https://github.com/OranImp/cubism53-native-mcp/releases/latest/download/Cubism53-Native-MCP-win-x64.zip.sha256)
-- [版本记录和第三方源码](https://github.com/OranImp/cubism53-native-mcp/releases/latest)
+- [Features](#features)
+- [Prerequisites](#prerequisites)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Tools](#tools)
+- [Calling Conventions](#calling-conventions)
+- [Testing](#testing)
+- [Compatibility](#compatibility)
+- [Disclaimer](#disclaimer)
+- [License](#license)
 
-同一个便携包包含两个预编译适配器、Python 和 Java Attach 运行时。另行安装官方 Cubism Editor 5.3.03 或 5.3.04 即可使用。在下载目录运行以下命令校验 ZIP。
+## Features
+
+- **Native editing**: parts, parameters, keyforms, ArtMeshes, deformers, Glue, ArtPaths, Blend Shapes, physics, and animation scenes are edited through the editor's own functions, each edit with native undo.
+- **Three platforms**: the adapter attaches to a running editor on Windows and macOS, and is loaded with the editor when it starts under Wine on Linux.
+- **Rendering and evaluation**: offscreen PNG renders, pose sets, keyform interpolation, and physics simulation run on independent copies and leave the document's preview untouched.
+- **Runtime export**: SDK models, textures, physics, motions, and expressions are exported with the export settings saved in the model, after a preflight that blocks on texture atlas conflicts.
+- **Pixel-exact atlas checks**: an atlas conflict is tested on the pixels that ArtMeshes sample, so materials whose rectangles overlap only in transparent areas pass.
+- **Runtime model comparison**: two exports are compared object by object (hierarchy, keys, keyform shapes, draw order, masks, sampled atlas pixels) straight from the MOC3 files.
+- **Authenticated local bridge**: the bridge listens on `127.0.0.1` and authenticates both sides before any tool argument is sent.
+
+## Prerequisites
+
+- Live2D Cubism Editor 5.3.03 or 5.3.04, installed separately
+- Python ≥3.11
+- JDK ≥17 (the adapter is compiled for Java 17)
+- Linux only: Wine, with the Windows build of the editor installed in a Wine prefix
+
+Python packages (installed from `requirements.txt`):
+
+- `mcp >=1.30,<2`
+- `numpy >=2,<3`
+- `pillow >=11,<13`
+
+## Installation
+
+### From Source
+
+1. Clone the repository and create its environment.
+
+   macOS and Linux:
+
+   ```bash
+   git clone https://github.com/lutianyu2001/cubism53-native-mcp
+   cd cubism53-native-mcp
+   python3 -m venv .venv
+   .venv/bin/python -m pip install -r requirements.txt
+   ```
+
+   Windows:
+
+   ```powershell
+   git clone https://github.com/lutianyu2001/cubism53-native-mcp
+   cd cubism53-native-mcp
+   py -3 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+
+2. Add the server to your MCP client. [`mcp.example.json`](mcp.example.json) holds the entry; replace its placeholders:
+
+   | Placeholder | Value |
+   | --- | --- |
+   | `<REPO_DIR>` | The cloned repository. On Windows the command is `<REPO_DIR>/.venv/Scripts/python.exe`. |
+   | `<EDITOR_HOME>` | The editor's installation folder: the folder that holds `app/lib/Live2D_Cubism.jar` on Windows and in a Wine prefix, or the folder that holds `Live2D Cubism Editor 5.3.app` on macOS. |
+   | `<MODEL_DIR>` | The folder with your model files. Every file a tool reads or writes must be inside it. |
+
+   Without `CUBISM53_EDITOR_HOME`, the editor is looked for in `Program Files` on Windows, in `/Applications` and `~/Applications` on macOS, and in `Program Files` of the Wine prefix on Linux.
+
+   `"alwaysLoad": false` tells Claude Code 2.1.287 and later to keep every tool of this server deferred: a session loads only the tool names at its start, and a tool's definition when a task calls for it. Remove the line if your client rejects it.
+
+3. Platform-specific steps:
+
+   - **macOS**: the macOS editor's `Live2D_Cubism.jar` has a checksum of its own, so name its build in the server's environment: `"CUBISM53_EDITOR_BUILD": "5.3.03"` (or `"5.3.04"`).
+   - **Linux**: the editor has to be started with the adapter, see [Linux (Wine)](#linux-wine).
+   - **Windows**: `launcher.py setup` writes ready-made entries for several clients, see [Windows Setup](#windows-setup).
+
+The adapter is compiled against the installed editor the first time the server connects, and again whenever its sources or the editor change.
+
+### Windows Portable Package
+
+The portable package is a ZIP that carries CPython, the MCP dependencies, prebuilt adapters for both editor builds, and a Java runtime with the Attach module, so that setup and startup work offline. It is built on Windows x64 from the official CPython 3.13.17 Windows x64 embeddable ZIP, Eclipse Temurin JDK 17.0.19+10, both supported editor installations, and the pinned wheels listed in `portable/wheels-win-x64.txt`:
 
 ```powershell
-$archive = 'Cubism53-Native-MCP-win-x64.zip'
-$expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw) -split '\s+')[0]
-if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $expected) {
-    throw '便携包 SHA-256 校验失败'
-}
+python -m pip download --require-hashes --no-deps --only-binary=:all: --platform win_amd64 --implementation cp --python-version 3.13 --abi cp313 -r portable/wheels-win-x64.txt -d wheelhouse
+python portable/build.py --python-zip <PYTHON_EMBED_ZIP> --wheelhouse wheelhouse --editor-home <EDITOR_HOME_5_3_03> --editor-home <EDITOR_HOME_5_3_04> --output dist/Cubism53-Native-MCP-win-x64.zip
 ```
 
-## 安装和连接
+The build writes the ZIP and its SHA-256 file. The runtimes it bundles and their licenses are listed in [`portable/THIRD_PARTY.md`](portable/THIRD_PARTY.md), which is also placed at the root of the package. To use the package, extract it to a folder you intend to keep and run `Setup.cmd`, which takes the options of `launcher.py setup` described under [Windows Setup](#windows-setup).
 
-### Windows x64 便携包
+## Usage
 
-1. 安装并能启动下表中的官方 Cubism Editor。Setup 校验安装目录下的 `app/lib/Live2D_Cubism.jar`，连接时自动加载对应适配器。
-2. 将 ZIP 解压到准备长期保留的目录，运行 `Setup.cmd`。程序查找已运行的编辑器、Windows 安装记录和常见安装目录。按提示确认模型工作区，必要时输入自定义的编辑器安装目录。
-3. 从 Setup 显示的 `client-configs` 目录选用下表对应的文件。客户端已有 Cubism 条目时，更新该条目的启动命令和参数。启动 Cubism 后调用 `cubism_native_connect`，再用 `cubism_native_status` 获取当前文档 UID。
+Start Cubism Editor, then call `cubism_native_connect` from the client. `cubism_native_status` returns the UID of each open document, which the editing tools take. The MCP client and the editor run in the same user session.
 
-便携包内有 CPython、MCP 依赖、预编译桥接 JAR 和 Java Attach 运行时。安装和启动可以离线完成。客户端与 Cubism 应运行在同一 Windows 用户会话。
+Clients connected to the same editor process share its open documents and its native undo stack. The bridge accepts JSON requests of up to 32 MiB. For canvas preview, enable **External Application Integration** in the editor, keep the MCP session connected, and approve **Cubism53 Native MCP** the first time each preview port is used; the same preview port of the same configuration reuses its registered token.
 
-| 支持的 Windows x64 构建 | `Live2D_Cubism.jar` SHA-256 |
+### Environment Variables
+
+| Environment variable | Purpose |
+| --- | --- |
+| `CUBISM53_EDITOR_HOME` | Cubism Editor installation folder. |
+| `CUBISM53_EDITOR_BUILD` | The editor build (`5.3.03` or `5.3.04`) whose classes an editor JAR with an unlisted checksum has. Needed on macOS. |
+| `CUBISM53_JDK_HOME` | JDK that builds the adapter and attaches it. Falls back to `JAVA_HOME` and `PATH`. |
+| `CUBISM53_WORKSPACE` | Root folder for file operations. Defaults to the repository. |
+| `CUBISM53_BRIDGE_STATE` | Folder for bridge state and tokens. Defaults to a folder of this checkout under `Cubism53MCP/source-state` in `%LOCALAPPDATA%` (Windows), `~/Library/Application Support` (macOS), or `$XDG_STATE_HOME`, by default `~/.local/state` (Linux). |
+| `CUBISM53_BRIDGE_PORT` | Native bridge port. Defaults to `22055`. |
+| `CUBISM53_EDITOR_PID` | Process ID of the target editor when several are running. |
+| `CUBISM53_PORT` | External Application Integration port for canvas preview. Defaults to `22033`. |
+| `CUBISM53_ATTACH_DIR` | Folder for the temporary Attach configuration. Defaults to the per-user folder named under `CUBISM53_BRIDGE_STATE`. |
+| `CUBISM53_WINE` | Wine command on Linux. Defaults to `wine`. |
+| `WINEPREFIX` | Wine prefix that holds the editor on Linux. Defaults to `~/.wine`. |
+
+To work with two editors at once, give each its own bridge port and state folder.
+
+### Linux (Wine)
+
+On Linux the editor is the Windows build running under Wine, while the server runs natively. The adapter is given to the editor's JVM as a Java agent when the editor starts, so start the editor with:
+
+```bash
+CUBISM53_EDITOR_HOME=<EDITOR_HOME> CUBISM53_WORKSPACE=<MODEL_DIR> .venv/bin/python -m bridge.wine
+```
+
+It builds the adapter, writes the bridge configuration, and runs `CubismEditor5.exe` under Wine. Give it the same `CUBISM53_*` variables as the server entry of your client, since both read the same state folder. The workspace has to be reachable from the Wine prefix; paths are translated with `winepath`. Then call `cubism_native_connect` as on the other systems.
+
+### Windows Setup
+
+On Windows, `launcher.py setup` finds the editor (running processes, installation records, common folders), stores a profile, and writes entries for the supported clients:
+
+```powershell
+.\.venv\Scripts\python.exe .\launcher.py setup --non-interactive --editor-home <EDITOR_HOME> --workspace <MODEL_DIR>
+```
+
+The default profile is stored at `%LOCALAPPDATA%\Cubism53MCP\profiles\default\settings.json`. `--profile` and `--bridge-port` create separate configurations for other workspaces or for a second editor version; choose the installation with `--editor-home` when both versions are installed. Run setup again after moving the folder so that the generated paths follow.
+
+The generated files are in the profile's `client-configs` folder:
+
+| Client | Configuration |
+| --- | --- |
+| CC Switch | Add a stdio MCP server named `cubism53-native-mcp` with the command and arguments in `cc-switch.json`, then select the clients to sync. |
+| Claude Code and other stdio clients | Merge the server entry of `mcp.json` into the client's configuration. Claude Code reads a project-level `.mcp.json` in the model project. |
+| Codex | Run the generated `codex.ps1`, or enable the same server for Codex through CC Switch. |
+| DeepSeek Harness | Apply `dsh.patch.yml` as a local profile overlay, for example `dsh web --patch <FILE>`. For the desktop app, use the `@deepseek-ai/dsh-mcp-client` plugin entry under `insert` in the same file. |
+
+`doctor` checks the editor process, the editor build, the workspace, the Attach runtime, the port, the bridge protocol, and the adapter build; `stop` in its place stops a running bridge:
+
+```powershell
+.\.venv\Scripts\python.exe .\launcher.py doctor --profile-file <PROFILE_FILE>
+```
+
+### Troubleshooting
+
+- `Unsupported Cubism editor JAR`: the editor JAR's checksum is not one of the listed ones. Point `CUBISM53_EDITOR_HOME` at a supported installation, or set `CUBISM53_EDITOR_BUILD` when the JAR has that build's classes (macOS).
+- `Expected one running Cubism`: zero or several matching editor processes were found. Start the editor, or set `CUBISM53_EDITOR_PID`.
+- `No bridge in a running editor` (Linux): the editor was started without the adapter. Start it with `python -m bridge.wine`.
+- A port in use: give each configuration running at the same time its own `CUBISM53_BRIDGE_PORT`.
+- A bridge or adapter mismatch after updating the sources: let active jobs finish, stop the bridge or restart the editor, and connect again.
+
+## Tools
+
+All tool names start with `cubism_native_`.
+
+| Tools | Purpose |
+| --- | --- |
+| `connect` | Find and connect to a running supported editor. |
+| `status`, `document` | Read document paths, UIDs, object counts, and undo state. |
+| `objects`, `object` | Read part IDs, parameter ranges, keyforms, UVs, and mesh data with optional filters. |
+| `import_png` | Import a PNG as a native material and ArtMesh using a pixel-to-canvas affine transform. |
+| `export_mesh_texture` | Export an ArtMesh's embedded material as a lossless PNG and return the image-to-source transform. |
+| `replace_mesh_texture` | Replace embedded material pixels with a PNG of the same size. All ArtMeshes sharing the material receive the update. |
+| `set_visibility`, `set_clipping` | Set visibility and native clipping with undo. |
+| `create_blank_project` | Create a blank model with the specified canvas dimensions. |
+| `open_project`, `save_as_new`, `close_saved` | Open CMO3 or CAN3 files, save to a new file, and close saved documents. |
+| `create_warp`, `create_rotation` | Create native warp and rotation deformers. |
+| `reparent` | Preserve the object's shape at default parameter values while reparenting, then restore the preview parameters. |
+| `add_parameter_keys` | Add keyforms for an existing normal parameter. |
+| `set_form_positions` | Update the existing vertices of an ArtMesh or warp deformer keyform. |
+| `set_form_properties` | Set an ArtMesh keyform's draw order or opacity, a deformer keyform's opacity, or a rotation deformer's angle, pivot, and scale. |
+| `set_mesh_topology` | Rebuild topology and remap UVs and keyforms with the native Mesh Editor. |
+| `auto_generate_mesh`, `auto_mesh_status` | Start native automatic mesh generation and check job status and vertex and triangle counts before and after. |
+| `evaluate` | Evaluate interpolation and canvas vertices in an isolated model instance while preserving the document's preview parameters. |
+| `render_png` | Render a transparent PNG offscreen with an independent parameter copy. |
+| `release_renderers` | Release a document's cached render sessions. |
+| `undo`, `redo` | Undo or redo operations on the native document. |
+| `create_parameter` | Create a normal parameter in the root group with the native factory and undo. |
+| `update_parameter` | Change a normal parameter's name, description, range, or default. |
+| `move_parameter_keys`, `remove_parameter_keys` | Move or remove native keys for an object and parameter. |
+| `move_to_part`, `rename_object` | Reorder or move an object in the part tree, or change its display name. |
+| `set_blend_mode`, `set_part_offscreen` | Set ArtMesh or part blend mode, or enable offscreen drawing for a part. |
+| `physics` | Inspect physics groups, input and output links, particles, and normalization settings. |
+| `update_physics_group` | Edit one physics group using the indices returned by `physics`. |
+| `import_physics3` | Import physics JSON with the editor's native importer and undo. |
+| `simulate_physics` | Run Cubism's physics solver on an independent copy and return the frame-by-frame output. |
+| `list_glues`, `create_glue` | Inspect Glue pairs, weights, and intensity, or create a Glue from explicit vertex UID pairs on two ArtMeshes. |
+| `update_glue_weights`, `remove_glue_pairs`, `set_glue_intensity` | Edit or remove Glue pairs, or set Glue intensity on a keyform. |
+| `set_preview_parameters`, `clear_preview_parameters` | Temporarily set or clear canvas parameters in a model view through the official local WebSocket API. |
+| `create_part`, `duplicate_objects` | Create a part or duplicate object subtrees with a returned GUID map. |
+| `create_parameter_group`, `move_parameter_to_group` | Create a parameter group or move an existing parameter in the group tree. |
+| `add_glue_pairs`, `suggest_glue_pairs` | Add pairs to an existing Glue or find potential matches and ambiguities by canvas distance. |
+| `fit_warp_to_children` | Fit a warp deformer around its children with Cubism 5.3's native expansion function. |
+| `import_psd`, `plan_psd_reimport`, `reimport_psd` | Create a model from a PSD, preflight its layer mappings, and reimport. |
+| `edit_texture_atlas` | Inspect texture atlases, create or resize pages, lay out materials automatically, or place and rotate them manually. |
+| `create_animation_scene`, `set_timeline_keys` | Create or append a scene with a linked model and write native parameter curves. |
+| `export_physics3`, `export_runtime_model`, `export_motion3` | Export physics, an SDK model and textures, or a motion from one track. |
+| `compare_runtime_models` | Compare two exported runtime models object by object, without the editor. |
+| `render_pose_set`, `job_status` | Render named poses and check render, automatic mesh, PSD, and SDK export jobs. |
+| `inspect_model_dependencies`, `edit_batch` | Look up model dependencies and preflight and apply edits in one native undo group. |
+| `get_timeline_keys`, `remove_timeline_keys`, `sample_timeline_parameters` | Read, delete, or sample native CAN3 parameter curves. |
+| `edit_animation_tracks`, `edit_animation_events` | Append model tracks to an existing scene, shift or trim tracks, and edit events in scene frames. |
+| `preflight_model_edit` | Check planned normal parameter bindings, keyform counts, and shared material impact. |
+| `edit_physics_groups` | Add, remove, or reorder physics groups and edit their input and output links, gravity, wind, and FPS. |
+| `edit_blend_shape` | Reuse an existing Blend Shape parameter, edit the target shape, or unbind one object. |
+| `edit_art_path` | Edit an ArtPath's brush, open or closed state, control points, and ArtMesh bindings. |
+| `list_preview_views`, `get_preview_parameters` | List model view UIDs and read parameters through the authorized official API. |
+| `list_jobs` | Find jobs in the current bridge session with paging and filters for document, type, and status. |
+| `preflight_runtime_export`, `export_runtime_package` | Check SDK compatibility and bundle the native model, motions, expressions, and physics. |
+| `set_form_colors`, `replace_mesh_texture_resized` | Edit multiply and screen colors on a keyform or replace an ArtMesh texture with a different size. |
+| `create_blend_shape` | Create a native Blend Shape based on a normal ArtMesh keyform. |
+| `export_expression3` | Write an SDK expression with parameter IDs, blend modes, and fade times. |
+| `edit_animation_scene`, `batch_edit_timeline` | Edit scene FPS, duration, loop, and fade times, or edit multiple parameter curves in one undo group. |
+| `edit_part_rendering` | Set part offscreen rendering, clipping, inverted masks, and draw order groups. |
+| `mirror_keyforms` | Mirror ArtMesh or warp keyforms around a canvas position to explicit target keyforms. |
+| `plan_delete_objects`, `delete_objects` | Review the impact of deleting objects and apply the matching plan as one native undo group. |
+| `inspect_art_paths`, `create_art_path` | Inspect paths, brushes, points, and bindings, or create a native ArtPath from canvas coordinates. |
+
+## Calling Conventions
+
+- Edits target a document UID. Save-as and export operations require a new path inside the workspace. Native undo also includes manual edits made in the editor.
+- Batch rendering and runtime package export require `request_id`. The same applies to `reimport_psd` and `export_runtime_model` with `execution=job`. Poll with `job_status`. A bridge session retains the 256 most recent completed jobs for up to 24 hours. Reusing a request ID with identical arguments returns the existing job during that period. The most recent 4,096 expiration markers are kept for up to seven days. Once a job record expires, check the document or output before assigning a new ID to a job that needs to run again.
+- Job status uses a separate channel. Ordinary requests can return a retryable busy error when their queue is full. If a synchronous edit times out after starting, check the document or output before retrying.
+- `export_runtime_model` and `export_runtime_package` export with the settings the model keeps from the editor's export dialog (hidden parts and ArtMeshes, texture scale, pixels per unit, origin), or with the dialog's defaults when the model keeps none. `export_hidden_parts` and `export_hidden_meshes` override the two options of the same meaning, and the result lists the settings applied and the time each stage took. The editor composes every atlas page during an export and its window does not respond meanwhile, so export a model with large atlas pages with `execution=job`.
+- A texture atlas conflict is tested on pixels. Two materials overlap when visible pixels of one (alpha of 8 or more out of 255) lie inside the triangles that sample the other; a material is off its page when visible or sampled pixels lie beyond the page. Each conflict reports its pixel count and bounds. Runtime export preflight blocks on conflicts, and the `place` and `resize_page` actions of `edit_texture_atlas` accept `preflight=true` to report them before applying. Materials sampled only by hidden ArtMeshes need no atlas placement.
+- `compare_runtime_models` takes two `.model3.json` (or `.moc3`) files inside the workspace and matches objects by ID: canvas, parameters, parts, deformers, ArtMeshes, and glues, with hierarchy, keys, keyform shapes, opacities, draw orders, colors, masks, and triangles. Objects keyed on the same parameters with other keys are listed under `keys_changed`, with whether their keyforms at the shared keys are identical. With `compare_textures=true` it also compares the atlas pixels inside each ArtMesh's triangles, following materials that moved on the atlas. `identical_except_changed_keys` sums the result up. The same comparison runs from a shell: `python -m bridge.moc3 <OLD_MODEL3_JSON> <NEW_MODEL3_JSON> [--no-textures]`.
+- Use `plan_psd_reimport` to check for conflicts before reimporting. Existing objects for missing layers stay in the model. When a restored layer uniquely matches a historical layer from the same PSD source, reimport updates the original material. To resolve a conflict, put the selected candidate's `key` in `layer_map` and run preflight again. Historical keys have the form `source_GUID:layer_key`. Use `new` as the mapping value to create a layer explicitly.
+- Call `edit_batch` with `mode=plan`, then submit the same edits with `plan_id`. The tool checks part moves in sequence. Changes to relevant document state invalidate the plan.
+- The native 5.3.03 SDK exporter omits ArtPaths. `export_runtime_package` blocks models with visible ArtPaths or ArtPaths that clip other objects. `export_runtime_model` reports omissions as warnings.
+- `objects` accepts `sections`, `part_guid`, `parameter_id`, and `object_types`. Use the returned type name, such as `CArtMeshSource`. `parameter_id` matches direct normal parameter or Blend Shape bindings. `object` accepts `form_guids` to restrict the keyforms returned and `geometry=false` to omit vertices, topology, and UVs.
+- `simulate_physics` returns the frame-by-frame trace by default. Use `result_mode=summary` for ranges, `output_parameter_ids` to select outputs, or `execution=job` with `request_id` to poll asynchronously. Renders at 4K or higher reserve exclusive rendering capacity. If memory is insufficient, the render reports an error before allocating its buffers.
+- For expressions, `Add` is a delta, `Multiply` is a factor, and `Overwrite` sets an absolute value. Runtime package preflight and export use the same attachment checks. Diagnostics identify the file and field.
+- `edit_animation_scene` preserves integer keyframe positions when changing FPS. Curve tools use `frame_space=track` by default. Set `frame_space=scene` to work in scene frames. Event tools use scene frames. Motion3 exports track events through the native exporter.
+- `document` returns a `revision` for concurrency checks. Pass it as `expected_revision` to `undo`, `redo`, or `edit_batch`. `open_project` and `close_saved` accept `wait_seconds` to wait for completion and return immediately by default.
+- Page through objects with `objects(offset, limit)`, evaluate several poses with `evaluate(poses=...)`, or get document UIDs with `status(lightweight=true)`. Use `trace_path` to write a physics trace to a new JSON file. Use `job_status(frame_offset=..., frame_limit=...)` to page through physics job results.
+- Mesh topology changes and physics imports support `preflight=true`. Automatic mesh generation reports existing Glue or ArtPath bindings on its target.
+- For mirroring, `axis=x` flips the horizontal coordinate and `axis=y` flips the vertical coordinate. `vertex_indices` maps target vertex order to source indices. Deletion preflight blocks on omitted descendants or references from objects that would remain. Use `cascade` and `detach_references` to extend the requested deletion. Use `edit_art_path` to unbind points on ArtPaths that would remain. Omit `brush_guid` in new models without custom brushes to use the native default stroke.
+
+## Testing
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+On Windows the interpreter is `.\.venv\Scripts\python.exe`. The tests use temporary local ports to exercise stdio tool discovery, structured errors, and preview re-registration through the official protocol, and build synthetic MOC3 files for the comparison.
+
+For a live smoke test, start an isolated blank editor session, set `CUBISM53_EDITOR_PID`, `CUBISM53_WORKSPACE`, `CUBISM53_BRIDGE_STATE`, and a dedicated `CUBISM53_BRIDGE_PORT`, then run `tests/native_smoke.py` with the same interpreter. It works on generated temporary images and models. The regression record of the two Windows builds (portable setup, batch editing, PSD reimport, Glue search performance) is in [`VALIDATION.md`](VALIDATION.md) (Chinese).
+
+## Compatibility
+
+Supported editor builds, identified by the SHA-256 of the Windows `Live2D_Cubism.jar`:
+
+| Build | `Live2D_Cubism.jar` SHA-256 |
 | --- | --- |
 | 5.3.03 | `bd0a23b9f21a56271d31e6f7f5aed0202661c4fe12444469d093bcdeb4cbf166` |
 | 5.3.04 | `c9bb3e9960bf49908a531b7010421c393a8dd5f9376745eb6fdb273f41a1cf5d` |
 
-静默配置示例。在解压后的目录执行。
+Tested on:
 
-```powershell
-.\Setup.cmd --non-interactive --editor-home 'C:/Program Files/Live2D Cubism 5.3' --workspace 'E:/Models'
+- macOS 15.7.9 (Apple M4)
+  - Live2D Cubism Editor 5.3.03 for macOS, with `CUBISM53_EDITOR_BUILD=5.3.03`
+  - OpenJDK 25.0.5.1, Python 3.13.18, `mcp` 1.30.0
+- Ubuntu 24.04.4 LTS
+  - Wine 11.0 (winehq-stable)
+  - Live2D Cubism Editor 5.3.03 for Windows, OpenJDK 17
+- Windows x64
+  - Live2D Cubism Editor 5.3.03 and 5.3.04, see [`VALIDATION.md`](VALIDATION.md)
+
+## Disclaimer
+
+This project is not affiliated with, endorsed by, or sponsored by Live2D Inc. "Live2D" and "Live2D Cubism" are trademarks of Live2D Inc. and are referenced here solely for descriptive purposes.
+
+## License
+
+Copyright 2026 Tianyu (Sky) Lu
+
+Except for the third-party code listed below, this repository is 
+licensed under the Apache License, Version 2.0 (the "License"); you may 
+not use these files except in compliance with the License. You may 
+obtain a copy of the License at
+
+```plaintext
+http://www.apache.org/licenses/LICENSE-2.0
 ```
 
-默认配置写入 `%LOCALAPPDATA%\Cubism53MCP\profiles\default\settings.json`。用 `--profile` 和 `--bridge-port` 为其他模型工作区创建独立配置。移动便携包后，重新运行 Setup 生成新路径。
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
 
-同时安装两个版本时，用 `--editor-home` 明确选择所用安装目录。若要并行连接两个版本，为它们分别指定 profile 和桥接端口。Setup、`doctor` 和 `cubism_native_status` 均显示选中的编辑器版本。
+### Third-Party Code
 
-| 接入方式 | 配置 |
-| --- | --- |
-| CC Switch | 在 MCP 管理中添加名为 `cubism53-native-mcp` 的 stdio 服务，使用 `cc-switch.json` 的命令和参数，再选择要同步的客户端。已有同名或旧版服务可直接更新该条目的启动配置。 |
-| Claude Code 和通用 stdio 客户端 | 将 `mcp.json` 的服务器条目合并到客户端配置。Claude Code 支持模型项目里的 `.mcp.json`。 |
-| Codex | 运行生成的 `codex.ps1`，或在 CC Switch 中为 Codex 启用同一条服务。 |
-| DeepSeek Harness | 把 `dsh.patch.yml` 用作本机 profile overlay，例如 `dsh web --patch <文件>`。桌面版使用同一文件中 `insert` 下的 `@deepseek-ai/dsh-mcp-client` 插件条目。 |
+This repository includes the following third-party code, which remains under its respective original licenses:
 
-这些文件位于 profile 的 `client-configs` 目录。配置生成器只写该 profile，导入和同步由各客户端处理。每个客户端均调用同一标准 MCP stdio 入口。
+| Code | Included As | License | Copyright | Modified |
+|------|-------------|---------|-----------|----------|
+| [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) | Forked from | [MIT](LICENSES/cubism53-native-mcp-MIT.txt) | Copyright (c) 2026 OranImp | Yes |
 
-诊断命令会检查编辑器版本、工作区、Attach 运行时和端口状态。将 profile 路径换成 Setup 输出的实际路径。
-
-```powershell
-.\runtime\python\python.exe -B .\app\launcher.py doctor --profile-file "$env:LOCALAPPDATA/Cubism53MCP/profiles/default/settings.json"
-```
-
-#### 升级和故障排查
-
-- 升级前等作业完成。若旧桥接仍在运行，用旧包的诊断命令将 `doctor` 换成 `stop`。解压新版，在新版目录用同一 profile 运行 Setup，更新客户端条目并重开会话。
-- `doctor` 会核对目标编辑器 PID、编辑器构建、桥接协议和适配器构建 ID。若提示旧桥接或适配器不匹配，先用旧包停止桥接，再用新版重连。
-- 从源码直连且使用默认状态目录时，先用旧版停止桥接，或重开 Cubism Editor。首次预览时需要重新授权。
-- `Unsupported Cubism editor JAR` 表示选中的编辑器构建不在兼容表内。重新运行 Setup，通过 `--editor-home` 指定受支持的安装目录。
-- `Expected one running Cubism` 表示编辑器未启动或有多个匹配进程。启动对应版本，或者用 `CUBISM53_EDITOR_PID` 指定目标 Java 进程。
-- 端口已占用时，先用 `doctor` 确认该端口是否属于本 profile。并行使用多个 profile 时，为每个 profile 指定不同的 `--bridge-port`。
-- 从 v0.2.0 升级后，各预览端口首次使用时需在「外部应用程序集成」中批准 **Cubism53 Native MCP**。保持发起预览的客户端会话连接，批准后重试。同一个 profile 的同一预览端口会复用已登记的令牌。
-
-### 从源码安装
-
-Windows 上需要 Python 3.11+ 和 JDK 17。源码方式同样支持用 `launcher.py setup` 生成各客户端配置。
-
-```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe .\launcher.py setup --editor-home 'C:/Program Files/Live2D Cubism 5.3' --workspace 'E:/Models'
-```
-
-直接启动方式仍支持 `python server.py`。以下变量可用于源码方式或选择目标编辑器。
-
-| 环境变量 | 用途 |
-| --- | --- |
-| `CUBISM53_EDITOR_HOME` | Cubism Editor 安装根目录。 |
-| `CUBISM53_JDK_HOME` | 源码构建用 JDK 17。未指定时检查 `JAVA_HOME` 和 `PATH`。 |
-| `CUBISM53_WORKSPACE` | 文件工具的工作区根目录，直接运行源码时默认本仓库。 |
-| `CUBISM53_BRIDGE_STATE` | 桥接和令牌目录。直接运行源码时按代码目录在 `%LOCALAPPDATA%\Cubism53MCP\source-state` 下分配。 |
-| `CUBISM53_BRIDGE_PORT` | 原生桥接端口，默认 `22055`。 |
-| `CUBISM53_EDITOR_PID` | 有多个编辑器时指定目标 Java 进程 PID。 |
-| `CUBISM53_PORT` | 画布预览使用的外部程序集成端口，默认 `22033`。 |
-| `CUBISM53_ATTACH_DIR` | Attach 临时配置目录，直接运行源码时默认 `LOCALAPPDATA`。 |
-
-同一编辑器进程内的多个客户端共享打开的文档和原生撤销栈。独立配置应使用各自的桥接端口和状态目录。原生桥接监听 `127.0.0.1`，收发工具参数前先做双向认证，单次 JSON 请求最多 32 MiB。首次使用画布预览时，在 Cubism 启用「外部应用程序集成」，保持 MCP 会话连接并批准 **Cubism53 Native MCP**。
-
-### 构建便携包
-
-在 Windows x64 上准备官方 CPython 3.13.17 Windows x64 嵌入 ZIP、Eclipse Temurin JDK 17.0.19+10，以及表中两个 Cubism Editor 安装目录。用 `portable/wheels-win-x64.txt` 下载锁定的 CPython 3.13 Windows x64 wheels。构建步骤读取这些本机输入。
-
-```powershell
-python -m pip download --require-hashes --no-deps --only-binary=:all: --platform win_amd64 --implementation cp --python-version 3.13 --abi cp313 -r portable/wheels-win-x64.txt -d wheelhouse
-python portable/build.py --python-zip python-3.13.17-embed-amd64.zip --wheelhouse wheelhouse --editor-home 'C:/Cubism/5.3.03' --editor-home 'C:/Cubism/5.3.04' --output dist/Cubism53-Native-MCP-win-x64.zip
-```
-
-输出同时包含 ZIP 的 SHA-256 文件。第三方运行时及其许可见 `THIRD_PARTY.md`（便携包根目录和源码的 `portable/` 目录中）。
-
-## 工具
-
-| 工具（均以 `cubism_native_` 开头） | 用途 |
-| --- | --- |
-| `connect` | 发现并连接已经运行的指定版本编辑器 |
-| `status`、`document` | 文档路径、UID、对象数量及撤销状态 |
-| `objects`、`object` | 部件标识、参数范围、关键形、UV、网格数据，支持按需筛选 |
-| `import_png` | 原生材质与 ArtMesh 导入，输入 PNG 像素到画布的仿射矩阵 |
-| `export_mesh_texture` | 无损导出已嵌入的 ArtMesh 材质 PNG，返回图像到源网格变换；不改写源模型 |
-| `replace_mesh_texture` | 用同尺寸 PNG 替换内嵌材质像素，共享该材质的 ArtMesh 会一同更新 |
-| `set_visibility`、`set_clipping` | 部件显隐与原生裁剪，均记录原生撤销 |
-| `create_blank_project` | 创建指定画布大小的空白模型 |
-| `open_project`、`save_as_new`、`close_saved` | 原生打开 CMO3 或 CAN3、另存新文件、关闭已保存文档 |
-| `create_warp`、`create_rotation` | 原生弯曲/旋转变形器 |
-| `reparent` | 在默认参数下保形挂接，完成后恢复预览参数 |
-| `add_parameter_keys` | 为现有普通参数建立关键形 |
-| `set_form_positions` | 修改一个 Mesh/Warp 关键形的现有顶点 |
-| `set_form_properties` | 绘制顺序、图层透明度或旋转变形器的角度、枢轴、缩放 |
-| `set_mesh_topology` | 以原生 MeshEditor 方法重建拓扑、映射 UV 和全部关键形 |
-| `auto_generate_mesh`、`auto_mesh_status` | 启动原生自动布网并查询任务状态、布网前后的顶点和三角形数量 |
-| `evaluate` | 使用独立模型实例执行原生插值和画布顶点求值，保留当前文档预览参数 |
-| `render_png` | 原生离屏透明 PNG，使用独立参数副本 |
-| `release_renderers` | 释放指定文档的缓存渲染会话 |
-| `undo`、`redo` | 原生文档撤销/重做 |
-| `create_parameter` | 在根参数组创建普通参数，使用原生参数工厂与撤销 |
-| `update_parameter` | 修改普通参数名称、说明、范围和默认值 |
-| `move_parameter_keys`、`remove_parameter_keys` | 按对象和参数移动或删除原生关键形键 |
-| `move_to_part`、`rename_object` | 在部件树归组和排序，或修改对象显示名 |
-| `set_blend_mode`、`set_part_offscreen` | 设置 ArtMesh 或部件的混合模式、部件离屏绘制 |
-| `physics` | 读取物理组、输入/输出链接、粒子及归一化设置 |
-| `update_physics_group` | 修改单个物理组，索引取自 `physics` 的对应列表 |
-| `import_physics3` | 使用编辑器自身的物理 JSON 导入器，记录原生撤销 |
-| `simulate_physics` | 在独立副本上运行 Cubism 自身的物理求解器，返回逐帧输出 |
-| `list_glues`、`create_glue` | 读取 Glue 配对、权重和强度，或用两张 ArtMesh 的显式顶点 UID 配对创建 Glue |
-| `update_glue_weights`、`remove_glue_pairs`、`set_glue_intensity` | 调整配对的权重、解除配对，或设置关键形的 Glue 强度 |
-| `set_preview_parameters`、`clear_preview_parameters` | 通过官方本机 WebSocket 暂时设置或清除指定视图的画布参数 |
-| `create_part`、`duplicate_objects` | 创建部件或复制对象子树，返回 GUID 映射 |
-| `create_parameter_group`、`move_parameter_to_group` | 创建参数组或在参数树中移动现有参数 |
-| `add_glue_pairs`、`suggest_glue_pairs` | 向现有 Glue 追加配对，或按画布距离查询候选配对和歧义 |
-| `fit_warp_to_children` | 使用 Cubism 5.3 的原生扩展助手包住子对象 |
-| `import_psd`、`plan_psd_reimport`、`reimport_psd` | 从 PSD 新建模型、预检图层映射和应用重导入 |
-| `edit_texture_atlas` | 检查图集、新建或调整页、自动排布、手动定位与旋转材质 |
-| `create_animation_scene`、`set_timeline_keys` | 创建或追加关联模型的场景，写入原生参数曲线 |
-| `export_physics3`、`export_runtime_model`、`export_motion3` | 导出物理文件、SDK 模型及纹理、单轨动作 |
-| `render_pose_set`、`job_status` | 批量渲染命名姿态，查询批量渲染、原生布网、PSD 和 SDK 导出任务 |
-| `inspect_model_dependencies`、`edit_batch` | 反查模型依赖，预检并以一次原生撤销应用一组编辑 |
-| `get_timeline_keys`、`remove_timeline_keys`、`sample_timeline_parameters` | 读回、删除和采样原生 CAN3 参数曲线 |
-| `edit_animation_tracks`、`edit_animation_events` | 向已有场景追加模型轨道、移动或裁切轨道、编辑场景帧上的事件 |
-| `preflight_model_edit` | 检查拟新增的普通参数绑定、关键形数量和共享材质影响 |
-| `edit_physics_groups` | 增删和重排原生物理组，编辑输入输出绑定以及重力、风力、FPS |
-| `edit_blend_shape` | 复用已有 Blend Shape 参数，编辑目标形状或解除一个对象的绑定 |
-| `edit_art_path` | 编辑现有笔刷、开闭、控制点和 ArtMesh 绑定 |
-| `list_preview_views`、`get_preview_parameters` | 列出画布模型 UID 并通过授权的官方 API 读取参数 |
-| `list_jobs` | 按文档、类型或状态分页发现当前桥接会话中的作业 |
-| `preflight_runtime_export`、`export_runtime_package` | 检查目标 SDK 兼容性并组装原生模型、动作、表情和物理 |
-| `set_form_colors`、`replace_mesh_texture_resized` | 编辑关键形乘算色和滤色，为指定 ArtMesh 更换异尺寸贴图 |
-| `create_blend_shape` | 以普通 ArtMesh 关键形为基准创建原生 Blend Shape |
-| `export_expression3` | 按参数 ID、混合模式和淡入淡出时间写入 SDK 表情文件 |
-| `edit_animation_scene`、`batch_edit_timeline` | 编辑场景帧率、时长、循环、淡入淡出，或一次撤销中编辑多条参数曲线 |
-| `edit_part_rendering` | 设置部件离屏渲染、裁剪、反向遮罩和绘制顺序组 |
-| `mirror_keyforms` | 按画布像素轴心把 ArtMesh 或 Warp 关键形镜像到明确指定的目标关键形 |
-| `plan_delete_objects`、`delete_objects` | 查看对象删除的影响并按同一预检凭据执行原生撤销组 |
-| `inspect_art_paths`、`create_art_path` | 查询路径、笔刷、点和绑定，或从画布坐标创建原生 ArtPath |
-
-
-## 调用约定
-
-- 编辑操作按文档 UID 执行。另存和导出要求工作区内的新路径。原生撤销也会纳入编辑器里的手工操作。
-- 批量渲染和运行包组装需要 `request_id`。`reimport_psd`、`export_runtime_model` 使用 `execution=job` 时遵守同样约定。用 `job_status` 查询。桥接会话保留最近 256 条已完成作业，最长 24 小时。保留期内，相同请求 ID 和参数复用原作业。最近 4,096 条过期标记最多保留 7 天。记录过期后，先检查文档或产物，再为确实需要重新执行的作业生成新 ID。
-- 作业状态查询使用独立通道。普通请求满载时会返回可重试的忙碌错误。同步编辑超时后，若响应表明操作已开始，请先读回文档或检查输出再决定是否重试。
-- PSD 重导入先用 `plan_psd_reimport` 检查冲突。缺失层保留原对象。图层重新出现且可唯一匹配同一来源的历史层时，会更新原材质。发生冲突时，把候选的 `key` 填入 `layer_map` 并重新预检。历史候选键形如 `来源GUID:图层键`。需要明确创建新层时，映射值可用 `new`。
-- `edit_batch` 先用 `mode=plan` 获取凭据，再提交同一组编辑与 `plan_id`。部件移动按顺序预检，计划在相关文档状态改变后失效。
-- 5.3.03 的原生 SDK 导出会移除 ArtPath。`export_runtime_package` 会拦截使用可见 ArtPath 或将其用于裁剪的模型。`export_runtime_model` 会返回有关丢失的警告。
-- `objects` 可指定 `sections`、`part_guid`、`parameter_id` 及 `object_types`。类型使用返回的名称，例如 `CArtMeshSource`。`parameter_id` 匹配对象的直接普通参数或 Blend Shape 绑定。`object` 可用 `form_guids` 限定关键形，或用 `geometry=false` 省略顶点、网格和 UV。
-- `simulate_physics` 默认返回逐帧轨迹。`result_mode=summary` 返回选定输出的范围，`output_parameter_ids` 用来限定输出，`execution=job` 配合 `request_id` 可异步轮询。4K 及以上的渲染作业独占渲染额度，内存不足时会在分配缓冲前报错。
-- 表情文件的 `Add` 是增量，`Multiply` 是倍率，`Overwrite` 是绝对值。运行包预检和打包使用相同的附件校验，诊断包含出错文件及字段。
-- `edit_animation_scene` 改帧率时保留关键帧的整数帧位。曲线工具的 `frame_space` 默认为 `track`，用 `scene` 可按场景帧读写。事件工具使用场景帧，Motion3 按原生选项导出轨道事件。
-- `document` 返回用于并发检查的 `revision`。调用 `undo`、`redo` 或 `edit_batch` 时可传 `expected_revision`。`open_project` 和 `close_saved` 的 `wait_seconds` 支持等待结果，默认立即返回。
-- 用 `objects(offset, limit)` 分页读取对象，`evaluate(poses=...)` 批量求值，或用 `status(lightweight=true)` 查看文档 UID。物理轨迹可通过 `trace_path` 输出到新 JSON 文件，作业结果也支持 `job_status(frame_offset=..., frame_limit=...)`。
-- `edit_texture_atlas` 的 `place` 和 `resize_page` 支持 `preflight=true`，返回越界材质和重叠双方。拓扑和物理导入也可用 `preflight=true` 查看影响。自动布网遇到现有 Glue 或 ArtPath 绑定会返回关联项。
-- 镜像的 `axis=x` 翻转横坐标，`axis=y` 翻转纵坐标。`vertex_indices` 按目标顶点顺序提供源顶点索引。删除预检默认阻止未包含的子对象或存活引用，可用 `cascade` 和 `detach_references` 明确扩展删除范围。删除仍被 ArtPath 使用的网格前，先用 `edit_art_path` 解除相应的点绑定。新模型没有自定义笔刷时，可省略 `brush_guid` 使用原生默认线条。
-
-## 验证
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-测试使用本机临时端口，验证 stdio 工具发现、结构化错误和官方预览协议的重新注册。实机冒烟测试可在空白的独立 Cubism Editor 会话运行。设置 `CUBISM53_EDITOR_PID`、`CUBISM53_WORKSPACE`、`CUBISM53_BRIDGE_STATE` 和专用 `CUBISM53_BRIDGE_PORT`，然后执行 `.\.venv\Scripts\python.exe tests/native_smoke.py`。测试只使用生成的临时图像和模型。便携启动、批量编辑、PSD 重导入和 Glue 性能的覆盖范围见 [验证记录](https://github.com/OranImp/cubism53-native-mcp/blob/main/VALIDATION.md)。
-
-## 许可证
-
-桥接源码采用 [MIT 许可证](LICENSE)。运行所需的 Live2D Cubism Editor 由用户单独安装，适用 Live2D 的许可条款。
+All other code in this repository, including changes made to the code 
+above, is licensed under the Apache License, Version 2.0. The commit history of 
+this repository, together with snippets and file headers marked in the 
+source files, identifies which code belongs to which project. Files that 
+contain code from more than one project are subject to all applicable 
+licenses. Contributions to this repository are accepted only under the 
+Apache License, Version 2.0 ("inbound = outbound" principle).
