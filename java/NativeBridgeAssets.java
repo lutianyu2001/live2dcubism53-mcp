@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: MIT AND Apache-2.0
-// Modified by Tianyu (Sky) Lu in 2026: move the Windows directory lock out into a class per platform
+// Modified by Tianyu (Sky) Lu in 2026: test atlas conflicts by pixels, export with the model's saved settings, and move the Windows directory lock out
 package cubism53.mcp;
 
 import com.live2d.cubism.CEAppCtrl;
@@ -29,6 +29,8 @@ import com.live2d.undo.GroupUndo;
 import com.live2d.undo.LambdaUndo;
 import com.live2d.undo.SimpleUndo;
 import java.awt.image.BufferedImage;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.io.InputStream;
@@ -352,7 +354,7 @@ final class NativeBridgeAssets {
             material.reset();
             if (page != null) {
                 page.getModelImages().add(new CTextureAtlas.ModelImageEntry(page, newGuid, placementTransform(material, placement)));
-                validateAtlas(atlasMaterials(source), page);
+                validateAtlas(source, atlasMaterials(source), page);
             }
             var newImage = material.getCachedImage(cacheParam);
             for (int i = 0; i < sampled.length; i += 2) {
@@ -862,10 +864,11 @@ final class NativeBridgeAssets {
             "source_group_count", export.sourceGroupCount, "bytes", Files.size(path));
     }
 
-    record RuntimeExport(String name, String sdk, List<String> artPathWarnings, RuntimeAssets assets, List<?> files) {}
+    record RuntimeExport(String name, String sdk, List<String> artPathWarnings, RuntimeAssets assets, List<?> files,
+                         Map<String,Object> settings, Map<String,Object> timing) {}
 
     record RuntimeCheck(String name, String sdk, String revision, Set<String> parameters, Set<String> parts,
-                        List<String> blockers, List<String> warnings) {}
+                        List<String> blockers, List<String> warnings, Boolean hiddenParts, Boolean hiddenMeshes) {}
 
     static RuntimeCheck runtimeCheck(CModelingDocument doc, Map<String,Object> request, boolean preflight) {
         checkRevision(doc, request);
@@ -880,7 +883,9 @@ final class NativeBridgeAssets {
         var parts = new HashSet<String>();
         for (var part : source.getAllParts()) parts.add(part.getId().toString());
         return new RuntimeCheck(name, sdk, revision(doc), parameterIds(source), Set.copyOf(parts),
-            List.copyOf(blockers), List.copyOf(artPathWarnings));
+            List.copyOf(blockers), List.copyOf(artPathWarnings),
+            request.get("export_hidden_parts") instanceof Boolean parts_ ? parts_ : null,
+            request.get("export_hidden_meshes") instanceof Boolean meshes_ ? meshes_ : null);
     }
 
     static RuntimeExport prepareRuntime(CModelingDocument doc, RuntimeCheck check, RuntimeAssets assets) throws Exception {
@@ -888,17 +893,46 @@ final class NativeBridgeAssets {
         var source = doc.getModelSource();
         String name = check.name;
         String sdk = check.sdk;
-        var options = new CModelExportSettingDialogData();
+        // The model keeps the settings of its last export from the editor's dialog (hidden parts, texture
+        // scale, unit and origin): they are the base, so that an export here matches one made by hand.
+        CModelExportSettingDialogData saved = null;
+        for (var option : source.getModelOptions().values())
+            if (option instanceof CModelExportSettingDialogData data) saved = data;
+        var options = saved == null ? new CModelExportSettingDialogData() : saved.deepCopy(new com.live2d.core.a());
+        options.setup(source);
+        if (saved == null) {
+            var info = source.getModelInfo();
+            options.setPixelsPerUnit(info.getPixelsPerUnit());
+            options.setNormalOriginX((float) info.getOriginInPixels().getX());
+            options.setNormalOriginY((float) info.getOriginInPixels().getY());
+        }
         options.setVersion("5.3".equals(sdk) ? CModelExportSettingDialogData.FormatVersion.VERSION_53 : CModelExportSettingDialogData.FormatVersion.VERSION_50);
+        if (check.hiddenParts != null) options.setExportInvisiblePart(check.hiddenParts);
+        if (check.hiddenMeshes != null) options.setExportInvisibleArtMesh(check.hiddenMeshes);
+        var timing = new LinkedHashMap<String,Object>();
+        var settings = map("from_model", saved != null, "export_hidden_parts", options.getExportInvisiblePart(),
+            "export_hidden_meshes", options.getExportInvisibleArtMesh(), "pixels_per_unit", options.getPixelsPerUnit(),
+            "origin_x", options.getNormalOriginX(), "origin_y", options.getNormalOriginY(),
+            "texture_scale", options.getExportTextureScale());
+        long[] clock = {System.nanoTime()};
+        java.util.function.Consumer<String> lap = step -> {
+            long now = System.nanoTime();
+            timing.put(step + "_seconds", Math.round((now - clock[0]) / 1e7) / 100.0);
+            clock[0] = now;
+        };
         var exporter = new com.live2d.cubism.doc.model.exporter.w();
         exporter.a(options.toMocSetting());
         var context = new com.live2d.core.a();
         var exportSource = context.a(() -> source.deepCopy(context));
         try {
             exportSource.setup();
+            lap.accept("copy");
             rebuildAtlasInputs(exportSource);
             exportSource.getTextureManager().changeModelTextureInput_toAtlas();
+            lap.accept("atlas_inputs");
+            // Cubism's exporter composes every atlas page here: most of the time of a large model's export.
             var result = exporter.a(exportSource, null);
+            lap.accept("exporter");
             if (result.b().isEmpty())
                 throw new IOException("Cubism produced no atlas textures for " + exportSource.getAllArtMeshes().stream()
                     .map(mesh -> mesh.getId() + ":" + (mesh.getTextureInputExtension().getTextureAtlasInput() != null)).toList());
@@ -913,7 +947,8 @@ final class NativeBridgeAssets {
             packageFiles.setAccessible(true);
             var files = (List<?>) packageFiles.invoke(companion, name, source, result, options.getVersion().b(),
                 options.getExportTextureScale(), assets.physics == null, true, false, true, true, false, true, standard);
-            return new RuntimeExport(name, sdk, check.warnings, assets, List.copyOf(files));
+            lap.accept("package");
+            return new RuntimeExport(name, sdk, check.warnings, assets, List.copyOf(files), settings, timing);
         } finally { exportSource.dispose(); }
     }
 
@@ -973,7 +1008,7 @@ final class NativeBridgeAssets {
             publishDirectory(staging, destination);
         } finally { removeStaging(staging); }
         var resultInfo = map("directory", destination.toString(), "model3", destination.resolve(name + ".model3.json").toString(),
-            "files", manifest, "sdk_version", export.sdk);
+            "files", manifest, "sdk_version", export.sdk, "settings", export.settings, "timing", export.timing);
         if (!export.artPathWarnings.isEmpty()) resultInfo.put("warnings", export.artPathWarnings);
         return resultInfo;
     }
@@ -1043,7 +1078,7 @@ final class NativeBridgeAssets {
         var pageIds = new HashSet<com.live2d.type.CTextureAtlasGuid>();
         var materials = atlasMaterials(source);
         for (var page : atlases) {
-            try { validateAtlas(materials, page); }
+            try { validateAtlas(source, materials, page); }
             catch (IllegalArgumentException error) { blockers.add(page.getName() + ": " + error.getMessage()); }
             for (var entry : page.getModelImages()) placed.add(entry.getModelImageGuid());
             pageIds.add(page.getGuid());
@@ -1063,6 +1098,8 @@ final class NativeBridgeAssets {
             }
         }
         for (var mesh : source.getAllArtMeshes()) {
+            // A hidden ArtMesh is left out of the export, so it needs no place in the atlas.
+            if (!mesh.isVisible()) continue;
             var material = mesh.getTextureInputExtension().getModelImageInput();
             if (material == null ? mesh.getTextureInputExtension().getTextureInputs().stream()
                     .noneMatch(input -> input instanceof CTextureInput_TextureAtlasRegion region && pageIds.contains(region.getTextureAtlasGuid()))
@@ -1303,14 +1340,16 @@ final class NativeBridgeAssets {
             if (placements.isEmpty()) throw new IllegalArgumentException("At least one placement is required");
         }
         if (Set.of("resize_page", "place").contains(action)) {
-            var conflicts = inspectAtlasEdits(pagesByGuid, materialsByGuid, placements, request, action);
+            var conflicts = inspectAtlasEdits(source, pagesByGuid, materialsByGuid, placements, request, action);
             if (preflight) return map("ready", conflicts.isEmpty(), "conflicts", conflicts);
             if (!conflicts.isEmpty()) throw new IllegalArgumentException("Atlas placement conflicts: " + conflicts);
         }
+        boolean emptyPage = false;
         var undo = new GroupUndo("Native bridge: " + action + " texture atlas");
         try {
             switch (action) {
                 case "create_page" -> {
+                    emptyPage = true;
                     var page = new CTextureAtlas(source, nonblank(request.get("name"), "name"),
                         atlasSize(request.get("width")), atlasSize(request.get("height")));
                     undo.plusAssign(manager.getHandler().a(page, -1));
@@ -1354,7 +1393,8 @@ final class NativeBridgeAssets {
                 }
                 default -> throw new IllegalArgumentException("Unknown atlas action: " + action);
             }
-            for (var page : manager.getTextureAtlases()) validateAtlas(materialsByGuid, page);
+            // An empty page changes no placement, so it is added also while other pages still hold conflicts.
+            if (!emptyPage) for (var page : manager.getTextureAtlases()) validateAtlas(source, materialsByGuid, page);
             refreshTextures(source);
         } catch (Exception | Error error) {
             undo.undo();
@@ -1399,9 +1439,9 @@ final class NativeBridgeAssets {
     }
 
     private record AtlasPlacement(CModelImage material, CTextureAtlas page, CAffine transform) {}
-    private record AtlasRectangle(String guid, Rectangle2D bound) {}
+    private record AtlasRectangle(String guid, Rectangle2D bound, CModelImage material, AffineTransform transform) {}
 
-    private static List<Object> inspectAtlasEdits(Map<String,CTextureAtlas> pages, Map<String,CModelImage> materials,
+    private static List<Object> inspectAtlasEdits(CModelSource source, Map<String,CTextureAtlas> pages, Map<String,CModelImage> materials,
                                                    List<AtlasPlacement> placements, Map<String,Object> request, String action) {
         CTextureAtlas resized = "resize_page".equals(action) ? requireAtlasItem(pages, request.get("page_guid"), "page_guid") : null;
         int width = resized == null ? 0 : atlasSize(request.get("width"));
@@ -1412,17 +1452,18 @@ final class NativeBridgeAssets {
             String guid = placement.material.getGuid().getUuidString();
             moved.add(guid);
             additions.computeIfAbsent(placement.page, key -> new ArrayList<>())
-                .add(new AtlasRectangle(guid, atlasBounds(placement.material, placement.transform)));
+                .add(new AtlasRectangle(guid, atlasBounds(placement.material, placement.transform),
+                    placement.material, placement.transform));
         }
         var conflicts = new ArrayList<Object>();
         for (var page : pages.values()) {
             var rectangles = new ArrayList<AtlasRectangle>();
             for (var entry : page.getModelImages()) {
                 String guid = entry.getModelImageGuid().getUuidString();
-                if (!moved.contains(guid)) rectangles.add(new AtlasRectangle(guid, atlasBounds(materials, entry)));
+                if (!moved.contains(guid)) rectangles.add(atlasRectangle(materials, entry));
             }
             rectangles.addAll(additions.getOrDefault(page, List.of()));
-            conflicts.addAll(atlasConflicts(page, rectangles, page == resized ? width : page.getWidth(),
+            conflicts.addAll(atlasConflicts(source, page, rectangles, page == resized ? width : page.getWidth(),
                 page == resized ? height : page.getHeight()));
         }
         return conflicts;
@@ -1454,7 +1495,160 @@ final class NativeBridgeAssets {
         return transform.createTransformedShape(new Rectangle2D.Double(0, 0, material.getWidth(), material.getHeight())).getBounds2D();
     }
 
-    private static List<Object> atlasConflicts(CTextureAtlas page, List<AtlasRectangle> placements, int width, int height) {
+    private static AtlasRectangle atlasRectangle(Map<String,CModelImage> materials, CTextureAtlas.ModelImageEntry entry) {
+        String guid = entry.getModelImageGuid().getUuidString();
+        var material = requireAtlasItem(materials, guid, "material_guid");
+        var transform = entry.calcModelImageLocalToAtlasTransform();
+        return new AtlasRectangle(guid, atlasBounds(material, transform), material, transform);
+    }
+
+    /** The triangles of every exported ArtMesh, in the pixel coordinates of the material it samples. */
+    private static Map<String,Path2D.Float> sampledRegions(CModelSource source) {
+        var regions = new HashMap<String,Path2D.Float>();
+        for (var mesh : source.getAllArtMeshes()) {
+            if (!mesh.isVisible()) continue;
+            var input = mesh.getTextureInputExtension().getModelImageInput();
+            var material = input == null ? null : input.getModelImageOrNull();
+            if (material == null) continue;
+            AffineTransform canvasToImage;
+            try { canvasToImage = new AffineTransform(input.getInputImageLocalToCanvasTransform().copy()).createInverse(); }
+            catch (java.awt.geom.NoninvertibleTransformException error) { continue; }
+            float[] canvas = mesh.getPositions(), local = new float[canvas.length];
+            canvasToImage.transform(canvas, 0, local, 0, canvas.length / 2);
+            var region = regions.computeIfAbsent(material.getGuid().getUuidString(), key -> new Path2D.Float(Path2D.WIND_NON_ZERO));
+            var indices = mesh.getIndices();
+            for (int corner = 0; corner + 2 < indices.length; corner += 3) {
+                int a = indices[corner] * 2, b = indices[corner + 1] * 2, c = indices[corner + 2] * 2;
+                // One winding for every triangle, so that the union fills under the non-zero rule.
+                boolean clockwise = (local[b] - local[a]) * (local[c + 1] - local[a + 1])
+                    - (local[b + 1] - local[a + 1]) * (local[c] - local[a]) < 0;
+                region.moveTo(local[a], local[a + 1]);
+                if (clockwise) { region.lineTo(local[c], local[c + 1]); region.lineTo(local[b], local[b + 1]); }
+                else { region.lineTo(local[b], local[b + 1]); region.lineTo(local[c], local[c + 1]); }
+                region.closePath();
+            }
+        }
+        return regions;
+    }
+
+    private static final int VISIBLE_ALPHA = 8;
+
+    /** Pixels found by a scan of the atlas, with the rectangle that holds them. */
+    private static final class PixelFinding {
+        long count;
+        int left = Integer.MAX_VALUE, top = Integer.MAX_VALUE, right = Integer.MIN_VALUE, bottom = Integer.MIN_VALUE;
+
+        void add(int x, int y) {
+            count++;
+            left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y);
+        }
+
+        List<Integer> bounds() { return List.of(left, top, right - left + 1, bottom - top + 1); }
+    }
+
+    @FunctionalInterface
+    private interface BandScan { void scan(int left, int top, int columns, int rows); }
+
+    /** Scans a rectangle of the atlas in bands, which keeps the memory bounded for large rectangles. */
+    private static void scanBands(Rectangle2D area, BandScan scan) {
+        int left = (int) Math.floor(area.getMinX()), top = (int) Math.floor(area.getMinY());
+        int columns = (int) Math.ceil(area.getMaxX()) - left, rows = (int) Math.ceil(area.getMaxY()) - top;
+        if (columns <= 0 || rows <= 0) return;
+        int band = Math.max(1, Math.min(rows, (4 << 20) / columns));
+        for (int start = 0; start < rows; start += band) scan.scan(left, top + start, columns, Math.min(band, rows - start));
+    }
+
+    /**
+     * Finds the atlas pixels where one placement's visible pixels lie inside the triangles that sample the
+     * other: there the exported texture shows one material inside the other's ArtMesh. Rectangles that only
+     * cross in transparent or unsampled corners give none.
+     */
+    private static PixelFinding bleedingPixels(AtlasRectangle first, AtlasRectangle second, Map<String,Path2D.Float> regions,
+                                               int width, int height) {
+        var finding = new PixelFinding();
+        var firstRegion = regions.get(first.guid);
+        var secondRegion = regions.get(second.guid);
+        if (firstRegion == null && secondRegion == null) return finding;
+        var shared = first.bound.createIntersection(second.bound).createIntersection(new Rectangle2D.Double(0, 0, width, height));
+        scanBands(shared, (left, top, columns, rows) -> {
+            int[] firstPixels = visiblePixels(first, left, top, columns, rows);
+            int[] secondPixels = visiblePixels(second, left, top, columns, rows);
+            byte[] firstSampled = sampledPixels(first, firstRegion, left, top, columns, rows);
+            byte[] secondSampled = sampledPixels(second, secondRegion, left, top, columns, rows);
+            for (int pixel = 0; pixel < columns * rows; pixel++) {
+                boolean firstVisible = (firstPixels[pixel] >>> 24) >= VISIBLE_ALPHA;
+                boolean secondVisible = (secondPixels[pixel] >>> 24) >= VISIBLE_ALPHA;
+                if ((firstSampled != null && firstSampled[pixel] != 0 && secondVisible)
+                        || (secondSampled != null && secondSampled[pixel] != 0 && firstVisible))
+                    finding.add(left + pixel % columns, top + pixel / columns);
+            }
+        });
+        return finding;
+    }
+
+    /**
+     * Finds what a placement would lose beyond the page: its visible pixels and the pixels its ArtMeshes
+     * sample. A rectangle whose transparent, unsampled margin alone crosses the edge gives none.
+     */
+    private static PixelFinding pixelsOutside(AtlasRectangle placement, Path2D.Float region, int width, int height) {
+        var finding = new PixelFinding();
+        var bound = placement.bound;
+        var strips = List.of(
+            new Rectangle2D.Double(bound.getMinX(), bound.getMinY(), -bound.getMinX(), bound.getHeight()),
+            new Rectangle2D.Double(width, bound.getMinY(), bound.getMaxX() - width, bound.getHeight()),
+            new Rectangle2D.Double(Math.max(0, bound.getMinX()), bound.getMinY(),
+                Math.min(width, bound.getMaxX()) - Math.max(0, bound.getMinX()), -bound.getMinY()),
+            new Rectangle2D.Double(Math.max(0, bound.getMinX()), height,
+                Math.min(width, bound.getMaxX()) - Math.max(0, bound.getMinX()), bound.getMaxY() - height));
+        for (var strip : strips) {
+            if (strip.getWidth() <= 0.01 || strip.getHeight() <= 0.01) continue;
+            scanBands(strip, (left, top, columns, rows) -> {
+                int[] pixels = visiblePixels(placement, left, top, columns, rows);
+                byte[] sampled = sampledPixels(placement, region, left, top, columns, rows);
+                for (int pixel = 0; pixel < columns * rows; pixel++) {
+                    if ((pixels[pixel] >>> 24) >= VISIBLE_ALPHA || (sampled != null && sampled[pixel] != 0))
+                        finding.add(left + pixel % columns, top + pixel / columns);
+                }
+            });
+        }
+        return finding;
+    }
+
+    private static java.awt.Graphics2D atlasGraphics(BufferedImage target, AtlasRectangle placement, int left, int top) {
+        var graphics = target.createGraphics();
+        graphics.translate(-left, -top);
+        graphics.transform(placement.transform);
+        return graphics;
+    }
+
+    private static int[] visiblePixels(AtlasRectangle placement, int left, int top, int columns, int rows) {
+        var target = new BufferedImage(columns, rows, BufferedImage.TYPE_INT_ARGB);
+        var graphics = atlasGraphics(target, placement, left, top);
+        try {
+            int width = placement.material.getWidth(), height = placement.material.getHeight();
+            java.awt.Image image = null;
+            try { image = placement.material.getFilteredImage().getImage().getJImage(); }
+            catch (RuntimeException unreadable) { /* Treated as fully visible below. */ }
+            if (image != null) graphics.drawImage(image, 0, 0, width, height, null);
+            else { graphics.setColor(java.awt.Color.WHITE); graphics.fillRect(0, 0, width, height); }
+        } finally { graphics.dispose(); }
+        return target.getRGB(0, 0, columns, rows, null, 0, columns);
+    }
+
+    private static byte[] sampledPixels(AtlasRectangle placement, Path2D.Float region, int left, int top, int columns, int rows) {
+        if (region == null) return null;
+        var target = new BufferedImage(columns, rows, BufferedImage.TYPE_BYTE_GRAY);
+        var graphics = atlasGraphics(target, placement, left, top);
+        try {
+            graphics.setColor(java.awt.Color.WHITE);
+            graphics.fill(region);
+        } finally { graphics.dispose(); }
+        return ((java.awt.image.DataBufferByte) target.getRaster().getDataBuffer()).getData();
+    }
+
+    private static List<Object> atlasConflicts(CModelSource source, CTextureAtlas page, List<AtlasRectangle> placements,
+                                               int width, int height) {
+        var regions = sampledRegions(source);
         var conflicts = new ArrayList<Object>();
         String pageGuid = page.getGuid().getUuidString();
         var sweep = new ArrayList<Integer>();
@@ -1478,22 +1672,27 @@ final class NativeBridgeAssets {
             var placement = placements.get(i);
             var bound = placement.bound;
             if (bound.getMinX() < -0.01 || bound.getMinY() < -0.01
-                    || bound.getMaxX() > width + 0.01 || bound.getMaxY() > height + 0.01)
-                conflicts.add(map("kind", "outside", "page_guid", pageGuid, "material_guid", placement.guid));
+                    || bound.getMaxX() > width + 0.01 || bound.getMaxY() > height + 0.01) {
+                var outside = pixelsOutside(placement, regions.get(placement.guid), width, height);
+                if (outside.count > 0) conflicts.add(map("kind", "outside", "page_guid", pageGuid,
+                    "material_guid", placement.guid, "pixels", outside.count, "bounds", outside.bounds()));
+            }
             var neighbors = overlaps.get(i);
             if (neighbors == null) continue;
             neighbors.sort(Integer::compareTo);
-            for (int j : neighbors)
-                conflicts.add(map("kind", "overlap", "page_guid", pageGuid, "material_guid", placement.guid,
-                    "other_material_guid", placements.get(j).guid));
+            for (int j : neighbors) {
+                var bleeding = bleedingPixels(placement, placements.get(j), regions, width, height);
+                if (bleeding.count > 0) conflicts.add(map("kind", "overlap", "page_guid", pageGuid,
+                    "material_guid", placement.guid, "other_material_guid", placements.get(j).guid,
+                    "pixels", bleeding.count, "bounds", bleeding.bounds()));
+            }
         }
         return conflicts;
     }
 
-    private static void validateAtlas(Map<String,CModelImage> materials, CTextureAtlas page) {
-        var rectangles = page.getModelImages().stream().map(entry -> new AtlasRectangle(
-            entry.getModelImageGuid().getUuidString(), atlasBounds(materials, entry))).toList();
-        var conflicts = atlasConflicts(page, rectangles, page.getWidth(), page.getHeight());
+    private static void validateAtlas(CModelSource source, Map<String,CModelImage> materials, CTextureAtlas page) {
+        var rectangles = page.getModelImages().stream().map(entry -> atlasRectangle(materials, entry)).toList();
+        var conflicts = atlasConflicts(source, page, rectangles, page.getWidth(), page.getHeight());
         if (!conflicts.isEmpty()) throw new IllegalArgumentException("Atlas placement conflicts: " + conflicts);
     }
 

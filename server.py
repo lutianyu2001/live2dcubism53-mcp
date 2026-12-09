@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: MIT AND Apache-2.0
+# Modified by Tianyu (Sky) Lu in 2026: add the export and deformer opacity options
 """MCP for the in-process adapter for verified Cubism 5.3 builds."""
 from __future__ import annotations
 import asyncio
@@ -318,9 +322,10 @@ async def cubism_native_set_form_positions(document_uid:str,object_guid:str,form
 @mcp.tool()
 async def cubism_native_set_form_properties(document_uid:str,object_guid:str,form_guid:str,
                                             properties:dict[str,float], compact: bool = False) -> dict[str,Any]:
-    """Edit a drawable keyform's opacity or a rotation keyform's angle/origin/scale.
+    """Edit a drawable keyform's opacity or draw order, or a deformer keyform's opacity or rotation.
 
-    Rotation properties: angle (degrees), origin_x, origin_y, scale. Opacity: 0..1.
+    Rotation properties: angle (degrees), origin_x, origin_y, scale. Opacity: 0..1, also on warp and
+    rotation deformer keyforms.
     """
     return await native('set_form_properties',document_uid=document_uid,object_guid=object_guid,
                         form_guid=form_guid, properties=properties, compact=compact)
@@ -927,10 +932,19 @@ async def cubism_native_export_physics3(document_uid: str, path: str) -> dict[st
 @mcp.tool()
 async def cubism_native_export_runtime_model(document_uid: str, directory: str, name: str | None = None,
                                             execution: Literal['sync', 'job'] = 'sync',
-                                            request_id: str | None = None) -> dict[str, Any]:
-    """Export the native SDK model, atlas textures and referenced files to a new workspace directory."""
+                                            request_id: str | None = None,
+                                            target_version: Literal['5.0', '5.3'] = '5.3',
+                                            export_hidden_parts: bool | None = None,
+                                            export_hidden_meshes: bool | None = None) -> dict[str, Any]:
+    """Export the native SDK model, atlas textures and referenced files to a new workspace directory.
+
+    The export uses the settings the model keeps from its last export in the editor's dialog (hidden parts and
+    ArtMeshes, texture scale, unit and origin), or the dialog's defaults when it keeps none. export_hidden_parts
+    and export_hidden_meshes override the two options of the same meaning; the result lists the settings used.
+    """
     return await native('export_runtime_model', document_uid=document_uid, directory=directory, name=name,
-                        execution=execution, request_id=request_id)
+                        execution=execution, request_id=request_id, target_version=target_version,
+                        export_hidden_parts=export_hidden_parts, export_hidden_meshes=export_hidden_meshes)
 
 
 @mcp.tool()

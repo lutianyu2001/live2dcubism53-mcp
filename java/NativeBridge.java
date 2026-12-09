@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: MIT AND Apache-2.0
+// Modified by Tianyu (Sky) Lu in 2026: read and set deformer opacity and take a per-request editor deadline
 package cubism53.mcp;
 
 import com.live2d.cubism.CEAppCtrl;
@@ -137,7 +141,10 @@ public final class NativeBridge {
                 reply(socket, map("ok", true, "result", NativeBridgeJobs.submit(operation, request, true,
                     () -> executeBackground(operation, request, 0))));
             } else {
-                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45);
+                // An edit that recomposes large atlas pages outlasts the default; the caller may allow it more.
+                long seconds = request.get("deadline_seconds") instanceof Number allowed
+                    ? Math.max(1, Math.min(900, allowed.longValue())) : 45;
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
                 try {
                     editorRequests.execute(() -> handleEditorRequest(socket, operation, request, deadline));
                     handedOff = true;
@@ -743,9 +750,10 @@ public final class NativeBridge {
                 var item = findObject(source,(String)request.get("object_guid"));
                 var form = findForm(item,(String)request.get("form_guid"));
                 Map<?,?> properties = (Map<?,?>)request.get("properties");
-                if (!(form instanceof CRotationDeformerForm || form instanceof ACDrawableForm))
-                    throw new IllegalArgumentException("Drawable or rotation form required");
-                Set<String> allowed = form instanceof CRotationDeformerForm ? Set.of("angle","origin_x","origin_y","scale") : Set.of("opacity","draw_order");
+                if (!(form instanceof com.live2d.cubism.doc.model.deformer.ACDeformerForm || form instanceof ACDrawableForm))
+                    throw new IllegalArgumentException("Drawable or deformer form required");
+                Set<String> allowed = form instanceof CRotationDeformerForm ? Set.of("angle","origin_x","origin_y","scale","opacity")
+                    : form instanceof com.live2d.cubism.doc.model.deformer.ACDeformerForm ? Set.of("opacity") : Set.of("opacity","draw_order");
                 for (var entry : properties.entrySet()) {
                     if (!allowed.contains(entry.getKey())) throw new IllegalArgumentException("Unsupported form property: " + entry.getKey());
                     float value = ((Number)entry.getValue()).floatValue();
@@ -761,7 +769,8 @@ public final class NativeBridge {
                 ACUndoable undo = item.getHandler().createUndo_forKeyformEdit("Native bridge: edit form properties");
                 for (var entry : properties.entrySet()) {
                     float value = ((Number)entry.getValue()).floatValue();
-                    if (form instanceof CRotationDeformerForm rotation) {
+                    if ("opacity".equals(entry.getKey()) && form instanceof com.live2d.cubism.doc.model.deformer.ACDeformerForm deformer) deformer.setOpacity(value);
+                    else if (form instanceof CRotationDeformerForm rotation) {
                         switch ((String)entry.getKey()) {
                             case "angle": rotation.setAngle(value); break;
                             case "origin_x": rotation.setOriginX(value); break;
@@ -1884,6 +1893,7 @@ public final class NativeBridge {
                     data.put("multiply_color",NativeBridgeModel.colorInfo(drawable.getMultiplyColor()));
                     data.put("screen_color",NativeBridgeModel.colorInfo(drawable.getScreenColor()));
                 }
+                if (form instanceof com.live2d.cubism.doc.model.deformer.ACDeformerForm deformer) data.put("opacity",deformer.getOpacity());
                 if (form instanceof CRotationDeformerForm rotation) data.put("rotation",rotationProperties(rotation));
                 forms.add(data);
             }
