@@ -848,11 +848,12 @@ public final class NativeBridge {
                 var part = targetPart(source, request.get("part_guid"));
                 // Same internal factory as the native command: part membership,
                 // GUID, default form, interpolation grid, Bezier extension and undo.
+                var parent = targetDeformer(source, request.get("parent_guid"));
                 Pair<CWarpDeformerSource,ACUndoable> edit = com.live2d.cubism.doc.model.deformer.j.a.a(
                     source.getCurrentInstance(), name, part, childIndex(request, part.getChildren().size()),
-                    targetDeformer(source, request.get("parent_guid")), columns, rows, bezierColumns, bezierRows,
+                    CDeformerGuid.Companion.a(), columns, rows, bezierColumns, bezierRows,
                     new GRectF(x, y, width, height));
-                finishEdit(doc,edit.getSecond());
+                finishEdit(doc, attachCreated(doc, source, edit.getFirst(), parent, edit.getSecond(), "Native bridge: create warp deformer"));
                 return deformer(edit.getFirst());
             }
             case "create_rotation": {
@@ -863,10 +864,11 @@ public final class NativeBridge {
                 float x = number(request,"x"), y = number(request,"y"), length = number(request,"handle_length");
                 if (length <= 0) throw new IllegalArgumentException("Positive handle length required");
                 var part = targetPart(source, request.get("part_guid"));
+                var parent = targetDeformer(source, request.get("parent_guid"));
                 var edit = com.live2d.cubism.doc.model.deformer.j.a.a(source.getCurrentInstance(), name, part,
-                    childIndex(request, part.getChildren().size()), targetDeformer(source, request.get("parent_guid")),
+                    childIndex(request, part.getChildren().size()), CDeformerGuid.Companion.a(),
                     null, 0f, 1f, 0f, 30f, length, new com.live2d.graphics3d.type.GVector2(x,y));
-                finishEdit(doc,edit.getSecond());
+                finishEdit(doc, attachCreated(doc, source, edit.getFirst(), parent, edit.getSecond(), "Native bridge: create rotation deformer"));
                 return deformer(edit.getFirst());
             }
             case "undo": return replayEdit(doc, false);
@@ -1171,6 +1173,29 @@ public final class NativeBridge {
     private static ACDeformerSource requireDeformer(CModelSource source, String guid) {
         if (findObject(source, guid) instanceof ACDeformerSource parent) return parent;
         throw new IllegalArgumentException("A deformer GUID is required for parent_guid");
+    }
+
+    /**
+     * The native factories take a new deformer's position in its parent's coordinates (a warp's are 0..1), while
+     * callers give canvas pixels. So the deformer is made at the root, where the two agree, and then attached to
+     * its parent in the neutral pose, which converts its position as reparenting does; both steps are one undo.
+     */
+    private static ACUndoable attachCreated(CModelingDocument doc, CModelSource source, ACDeformerSource created,
+                                            CDeformerGuid parent, ACUndoable creation, String label) {
+        if (parent.equals(CDeformerGuid.Companion.a())) return creation;
+        var undo = new GroupUndo(label);
+        undo.plusAssign(creation);
+        CModel model = source.getCurrentInstance();
+        var saved = model.saveParameters(new HashMap<>());
+        try {
+            model.getParameterSet().setDefaultValues();
+            evaluateModel(doc);
+            undo.plusAssign(created.getHandler().changeTargetDeformer(model, parent, true));
+        } catch (RuntimeException | Error error) {
+            undo.undo();
+            throw error;
+        } finally { model.loadParameters(saved); evaluateModel(doc); }
+        return undo;
     }
 
     private static CDeformerGuid targetDeformer(CModelSource source, Object value) {

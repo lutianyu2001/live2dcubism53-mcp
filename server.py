@@ -412,10 +412,11 @@ async def cubism_native_create_warp(document_uid:str,name:str,x:float,y:float,wi
                                     columns:int=2,rows:int=2,bezier_columns:int=2,bezier_rows:int=2,
                                     part_guid: str | None = None, parent_guid: str | None = None,
                                     index: int | None = None) -> dict[str,Any]:
-    """Create a native root warp using the Editor's factory and undo manager.
+    """Create a native warp using the Editor's factory and undo manager.
 
-    Bounds use native canvas coordinates. Creates an empty root warp; use reparent
-    to attach artwork and add_parameter_keys to establish parameter keyforms.
+    Bounds are canvas pixels, also with parent_guid: the warp is placed under its parent where those
+    bounds fall in the neutral pose. It starts empty; use reparent to attach artwork and add_parameter_keys
+    to establish parameter keyforms.
     """
     return await native('create_warp',document_uid=document_uid,name=name,x=x,y=y,width=width,height=height,
                         columns=columns, rows=rows, bezier_columns=bezier_columns, bezier_rows=bezier_rows,
@@ -425,7 +426,11 @@ async def cubism_native_create_warp(document_uid:str,name:str,x:float,y:float,wi
 async def cubism_native_create_rotation(document_uid:str,name:str,x:float,y:float,
                                         handle_length:float=100, part_guid: str | None = None,
                                         parent_guid: str | None = None, index: int | None = None) -> dict[str,Any]:
-    """Create a native root rotation deformer at a canvas pivot, with native undo."""
+    """Create a native rotation deformer at a canvas pivot, with native undo.
+
+    With parent_guid the pivot is still canvas pixels: the deformer is attached where that point falls in
+    the neutral pose.
+    """
     return await native('create_rotation',document_uid=document_uid,name=name,x=x, y=y, handle_length=handle_length,
                         part_guid=part_guid, parent_guid=parent_guid, index=index)
 
