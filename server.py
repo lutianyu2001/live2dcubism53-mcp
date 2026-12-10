@@ -222,6 +222,11 @@ class RuntimeExpression(ToolInput):
     path: str
 
 
+# An edit that redraws atlas pages takes the editor 40 to 55 s per 8192 page, past the default 45 s that
+# the editor allows an edit; such calls allow it the most it accepts (900 s), and this side waits 10 s longer.
+ATLAS_REDRAW_TIMEOUT = 910
+
+
 async def native(operation, **arguments):
     channel = status_requests if operation in {"job_status", "list_jobs"} else editor_requests
     return await channel.run(call, operation, **arguments)
@@ -859,9 +864,11 @@ async def cubism_native_edit_texture_atlas(document_uid: str,
                                            placements: list[AtlasPlacement] | None = None,
                                            preflight: bool = False) -> dict[str, Any]:
     """Inspect, create, resize, auto-pack or explicitly place materials on Cubism atlas pages."""
+    redraws = action != 'inspect' and not preflight
     return await native('edit_texture_atlas', document_uid=document_uid, action=action, page_guid=page_guid,
                         name=name, width=width, height=height,
-                        placements=[placement.provided() for placement in placements or []], preflight=preflight)
+                        placements=[placement.provided() for placement in placements or []], preflight=preflight,
+                        **({'response_timeout': ATLAS_REDRAW_TIMEOUT} if redraws else {}))
 
 
 @mcp.tool()
@@ -1114,7 +1121,8 @@ async def cubism_native_replace_mesh_texture_resized(document_uid: str, object_g
     """Bind an independent PNG material. Offset is the new origin in old image pixels."""
     return await native('replace_mesh_texture_resized', document_uid=document_uid, object_guid=object_guid,
                         path=path, origin_offset=origin_offset,
-                        atlas_placement=None if atlas_placement is None else atlas_placement.provided())
+                        atlas_placement=None if atlas_placement is None else atlas_placement.provided(),
+                        response_timeout=ATLAS_REDRAW_TIMEOUT)
 
 
 @mcp.tool()

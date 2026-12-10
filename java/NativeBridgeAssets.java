@@ -1345,6 +1345,8 @@ final class NativeBridgeAssets {
             if (!conflicts.isEmpty()) throw new IllegalArgumentException("Atlas placement conflicts: " + conflicts);
         }
         boolean emptyPage = false;
+        // Redrawing an 8192 page takes the editor 40 to 55 s, so only the pages the edit changes are redrawn.
+        var touched = new LinkedHashSet<CTextureAtlas>();
         var undo = new GroupUndo("Native bridge: " + action + " texture atlas");
         try {
             switch (action) {
@@ -1353,12 +1355,14 @@ final class NativeBridgeAssets {
                     var page = new CTextureAtlas(source, nonblank(request.get("name"), "name"),
                         atlasSize(request.get("width")), atlasSize(request.get("height")));
                     undo.plusAssign(manager.getHandler().a(page, -1));
+                    touched.add(page);
                 }
                 case "resize_page" -> {
                     var page = requireAtlasItem(pagesByGuid, request.get("page_guid"), "page_guid");
                     undo.plusAssign(new SimpleUndo("Resize texture atlas", page, new com.live2d.core.a()));
                     page.setWidth(atlasSize(request.get("width")));
                     page.setHeight(atlasSize(request.get("height")));
+                    touched.add(page);
                 }
                 case "auto_layout" -> {
                     var page = requireAtlasItem(pagesByGuid, request.get("page_guid"), "page_guid");
@@ -1372,6 +1376,7 @@ final class NativeBridgeAssets {
                     undo.plusAssign(new SimpleUndo("Automatically place atlas materials", page, new com.live2d.core.a()));
                     page.getModelImages().clear();
                     autoLayout(source, page, materials);
+                    touched.add(page);
                 }
                 case "place" -> {
                     var moved = new HashSet<com.live2d.type.CModelImageGuid>();
@@ -1384,6 +1389,7 @@ final class NativeBridgeAssets {
                         boolean loses = page.getModelImages().stream().anyMatch(entry -> moved.contains(entry.getModelImageGuid()));
                         if (loses || targets.contains(page)) {
                             undo.plusAssign(new SimpleUndo("Place atlas materials", page, new com.live2d.core.a()));
+                            touched.add(page);
                             if (loses) page.getModelImages().removeIf(entry -> moved.contains(entry.getModelImageGuid()));
                         }
                     }
@@ -1395,14 +1401,14 @@ final class NativeBridgeAssets {
             }
             // An empty page changes no placement, so it is added also while other pages still hold conflicts.
             if (!emptyPage) for (var page : manager.getTextureAtlases()) validateAtlas(source, materialsByGuid, page);
-            refreshTextures(source);
+            refreshTextures(source, touched);
         } catch (Exception | Error error) {
             undo.undo();
-            refreshTextures(source);
+            refreshTextures(source, touched);
             refresh(doc);
             throw error;
         }
-        undo.addUndoRedoListener(event -> { refreshTextures(source); return Unit.INSTANCE; });
+        undo.addUndoRedoListener(event -> { refreshTextures(source, touched); return Unit.INSTANCE; });
         finishEdit(doc, undo);
         return atlasInfo(source);
     }
@@ -1720,9 +1726,15 @@ final class NativeBridgeAssets {
     }
 
     private static void refreshTextures(CModelSource source) {
+        refreshTextures(source, source.getTextureManager().getTextureAtlases());
+    }
+
+    /** Rebuilds every mesh's atlas inputs, and redraws only the given pages: the others' cached images still hold. */
+    private static void refreshTextures(CModelSource source, Collection<CTextureAtlas> pages) {
         var manager = source.getTextureManager();
         rebuildAtlasInputs(source);
-        for (var page : manager.getTextureAtlases()) {
+        for (var page : pages) {
+            if (!manager.getTextureAtlases().contains(page)) continue;
             page.setDirty_cachedAtlasImage(true);
             page.updateTexture(true, true, null);
         }
