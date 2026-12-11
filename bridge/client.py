@@ -20,6 +20,7 @@ PROTOCOL = f'CUBISM53-MCP/{PROTOCOL_VERSION}'.encode('ascii')
 HEX_SHA256 = rb'([0-9a-f]{64})'
 SERVER_GREETING = re.compile(rb' '.join((re.escape(PROTOCOL), HEX_SHA256, HEX_SHA256)))
 GREETING_TIMEOUT = 5
+GREETING_RETRY_SECONDS = 90  # how long call() keeps trying to greet an editor too busy to answer in time
 GREETING_LIMIT = 256
 MAX_REQUEST_BYTES = 32 * 1024 * 1024
 
@@ -95,8 +96,22 @@ def call(operation: str, *, response_timeout: float = 55, **arguments) -> dict:
     request = json.dumps({**arguments, 'operation': operation}, ensure_ascii=False, allow_nan=False).encode('utf8')
     if len(request) > MAX_REQUEST_BYTES:
         raise ValueError('Native bridge request exceeds 32 MiB')
-    with socket.create_connection(('127.0.0.1', config['port']), timeout=GREETING_TIMEOUT) as connection:
-        client_proof = authenticate(connection, config['token'])
+    started = time.monotonic()
+    while True:
+        connection = socket.create_connection(('127.0.0.1', config['port']), timeout=GREETING_TIMEOUT)
+        try:
+            client_proof = authenticate(connection, config['token'])
+            break
+        except TimeoutError:
+            # An editor in the middle of an export can take longer than GREETING_TIMEOUT to greet. The request
+            # has not been sent yet, so greeting again cannot repeat an edit.
+            connection.close()
+            if time.monotonic() - started >= GREETING_RETRY_SECONDS:
+                raise
+        except BaseException:
+            connection.close()
+            raise
+    with connection:
         connection.settimeout(response_timeout)
         connection.sendall(b''.join((client_proof, request, b'\n')))
         with connection.makefile('rb') as response_file:
