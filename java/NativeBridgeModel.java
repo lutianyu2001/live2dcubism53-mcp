@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: MIT AND Apache-2.0
+// Modified by Tianyu (Sky) Lu in 2026: delete the GL buffers that rebuilding the model instances leaves
 package cubism53.mcp;
 
 import com.live2d.cubism.doc.model.ACParameterControllableSource;
@@ -62,7 +66,7 @@ final class NativeBridgeModel {
         String shapeGuid;
         try {
             undo.plusAssign(source.getRootParameterGroup().getHandler().a(parameter, -1));
-            source.updateModelInstances();
+            NativeBridgeGl.reinitialize(source);
             var shape = com.live2d.cubism.doc.model.morphTarget.MorphTargetUtils.a.a(
                 source.getCurrentInstance(), mesh, 1f, parameter.getGuid(), undo);
             if (shape == null || !(shape.getKeyform() instanceof CArtMeshForm form))

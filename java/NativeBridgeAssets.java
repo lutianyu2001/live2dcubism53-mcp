@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: MIT AND Apache-2.0
-// Modified by Tianyu (Sky) Lu in 2026: test atlas conflicts by pixels, export with the model's saved settings, and move the Windows directory lock out
+// Modified by Tianyu (Sky) Lu in 2026: test atlas conflicts by pixels, export with the model's saved settings, move the Windows directory lock out, and release the model copies of an export
 package cubism53.mcp;
 
 import com.live2d.cubism.CEAppCtrl;
@@ -923,7 +923,9 @@ final class NativeBridgeAssets {
         var exporter = new com.live2d.cubism.doc.model.exporter.w();
         exporter.a(options.toMocSetting());
         var context = new com.live2d.core.a();
+        var buffersBefore = NativeBridgeGl.bufferNames();
         var exportSource = context.a(() -> source.deepCopy(context));
+        Object exported = null;
         try {
             exportSource.setup();
             lap.accept("copy");
@@ -932,6 +934,7 @@ final class NativeBridgeAssets {
             lap.accept("atlas_inputs");
             // Cubism's exporter composes every atlas page here: most of the time of a large model's export.
             var result = exporter.a(exportSource, null);
+            exported = result;
             lap.accept("exporter");
             if (result.b().isEmpty())
                 throw new IOException("Cubism produced no atlas textures for " + exportSource.getAllArtMeshes().stream()
@@ -949,7 +952,12 @@ final class NativeBridgeAssets {
                 options.getExportTextureScale(), assets.physics == null, true, false, true, true, false, true, standard);
             lap.accept("package");
             return new RuntimeExport(name, sdk, check.warnings, assets, List.copyOf(files), settings, timing);
-        } finally { exportSource.dispose(); }
+        } finally {
+            // The exporter works on a second copy, which its result keeps. The files above hold all their
+            // bytes, so both copies can go here.
+            NativeBridgeGl.discard(source, exportSource, NativeBridgeGl.modelOf(exported));
+            NativeBridgeGl.deleteBuffersSince(buffersBefore, source.getModelInstances());
+        }
     }
 
     static Object writeRuntime(RuntimeExport export, Path workspace, Path destination, long deadline) throws Exception {

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: MIT AND Apache-2.0
+// Modified by Tianyu (Sky) Lu in 2026: release a render job's model copy with its images and GL objects
 package cubism53.mcp;
 
 import com.live2d.cubism.doc.model.CModelSource;
@@ -90,12 +94,12 @@ final class NativeBridgeRendering {
 
     private record Frame(String name, CParameterSet pose, Map<String,Double> parameters) {}
 
-    private record RenderPlan(CModelSource snapshot, NativeRenderSession renderer, int width, int height,
+    private record RenderPlan(CModelSource source, CModelSource snapshot, NativeRenderSession renderer, int width, int height,
                               int x, int y, int w, int h, String base, List<Frame> frames) implements AutoCloseable {
         public void close() throws Exception {
             onEditorThread(() -> {
                 try { renderer.close(); }
-                finally { snapshot.dispose(); }
+                finally { NativeBridgeGl.discard(source, snapshot); }
                 return null;
             }, 0);
         }
@@ -143,9 +147,9 @@ final class NativeBridgeRendering {
         try {
             snapshot.setup();
             var renderer = new NativeRenderSession(doc.getDocumentUID(), snapshot, width, height, frames.get(0).pose);
-            return new RenderPlan(snapshot, renderer, width, height, x, y, w, h, base, frames);
+            return new RenderPlan(source, snapshot, renderer, width, height, x, y, w, h, base, frames);
         } catch (Exception | Error error) {
-            snapshot.dispose();
+            NativeBridgeGl.discard(source, snapshot);
             throw error;
         }
     }

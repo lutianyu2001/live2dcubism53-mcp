@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: MIT AND Apache-2.0
-// Modified by Tianyu (Sky) Lu in 2026: read and set deformer opacity and take a per-request editor deadline
+// Modified by Tianyu (Sky) Lu in 2026: read and set deformer opacity, take a per-request editor deadline, and delete the GL objects that edits and closed render sessions leave
 package cubism53.mcp;
 
 import com.live2d.cubism.CEAppCtrl;
@@ -556,6 +556,7 @@ public final class NativeBridge {
             case "physics": return physicsInfo(source);
             case "release_renderers": {
                 int before=renderSessions.size();closeRenderSessions(doc.getDocumentUID());
+                NativeBridgeGl.releaseOrphanedRenderTargets();
                 return map("released",before-renderSessions.size(),"remaining",renderSessions.size());
             }
             case "import_physics3": {
@@ -819,7 +820,7 @@ public final class NativeBridge {
                 try {
                     for (var observer : observers) observer.fireTopologyWillChange(model);
                     commitTopology(mesh,newMesh);
-                    source.updateModelInstances();
+                    NativeBridgeGl.reinitialize(source);
                     for (var observer : observers) observer.fireTopologyChanged(model,true);
                     finishEdit(doc,undo);
                 } catch (Throwable error) { undo.undo(); refresh(doc); throw error; }
@@ -2232,7 +2233,7 @@ public final class NativeBridge {
     }
 
     static void refresh(CModelingDocument doc) {
-        doc.getModelSource().updateModelInstances();
+        NativeBridgeGl.reinitialize(doc.getModelSource());
         doc.getCompletePack().updatePartPalette(true);
         doc.getCompletePack().updateDeformerPalette(true);
         doc.getCompletePack().updateParameter(true);
@@ -2251,7 +2252,7 @@ public final class NativeBridge {
             var cached=input.getCachedImage(com.live2d.graphics.cachedImage.CachedImageParam.Companion.a());
             mesh.setTexture(cached.h());
         }
-        source.updateModelInstances();
+        NativeBridgeGl.reinitialize(source);
     }
 
     private static final class MaterialPixelsUndo extends ACUndoable {
@@ -2415,6 +2416,8 @@ public final class NativeBridge {
         final int width,height,paddedWidth,paddedHeight;
         com.live2d.graphics.CWritableImage capture;
         int frames;
+        // The model's GL buffers, handed over by close() for the context's disposal to delete.
+        List<Object> discarded = List.of();
 
         @SuppressWarnings("unchecked")
         NativeRenderSession(String uid,CModelSource source,int width,int height,
@@ -2436,6 +2439,12 @@ public final class NativeBridge {
                 var callback=(kotlin.jvm.functions.Function1<com.live2d.graphics3d.a,kotlin.Unit>)
                     ctor.newInstance(model,width,height,new com.live2d.type.CColor(0f,0f,0f,0f));
                 wrapper.a(callback);
+                // Runs with the context current, just before it is destroyed. Cubism deletes
+                // neither the buffers nor the render targets it made here.
+                NativeBridgeGl.onDispose(wrapper,graphics -> {
+                    try { NativeBridgeGl.delete(graphics.a(),discarded,graphics.a().getContext()); }
+                    finally { NativeBridgeGl.releaseRenderTargets(graphics); }
+                });
             } catch (Throwable error) { model.disposeAll();wrapper.c();throw error; }
         }
 
@@ -2451,8 +2460,9 @@ public final class NativeBridge {
         }
 
         public void close() {
+            try { discarded=NativeBridgeGl.buffers(List.of(model)); } catch (RuntimeException error) { discarded=List.of(); }
             try { model.disposeAll(); } finally {
-                try { wrapper.c(); } finally { if (capture!=null) capture.flush(); }
+                try { wrapper.c(); } finally { discarded=List.of();if (capture!=null) capture.flush(); }
             }
         }
     }
