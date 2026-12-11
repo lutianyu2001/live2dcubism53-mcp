@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: MIT AND Apache-2.0
-// Modified by Tianyu (Sky) Lu in 2026: read and set deformer opacity, take a per-request editor deadline, delete the GL objects that edits and closed render sessions leave, and return the heap an export grew
+// Modified by Tianyu (Sky) Lu in 2026: read and set deformer opacity, take a per-request editor deadline, delete the GL objects that edits and closed render sessions leave, return the heap an export grew, and take out the key listeners of the palettes a refresh replaced
 package cubism53.mcp;
 
 import com.live2d.cubism.CEAppCtrl;
@@ -319,7 +319,7 @@ public final class NativeBridge {
                 var scene = NativeBridgeAnimation.find(CEAppCtrl.Companion.b(), (String) request.get("document_uid"));
                 if (scene == null) throw new IllegalArgumentException("Animation scene not found");
                 checkRevision(scene, request);
-                return NativeBridgeAnimation.prepareMotion(scene, request);
+                return NativeBridgeAnimation.tidy(CEAppCtrl.Companion.b(), () -> NativeBridgeAnimation.prepareMotion(scene, request));
             }, deadline);
             return NativeBridgeAnimation.writeMotion(workspace, path, json);
         }
@@ -440,7 +440,7 @@ public final class NativeBridge {
             }
             if ("find_open_project".equals(op)) return null;
             if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".can3"))
-                return NativeBridgeAnimation.open(app, file);
+                return NativeBridgeAnimation.tidy(app, () -> NativeBridgeAnimation.open(app, file));
             app.command_open(file.toFile(), false);
             return map("open_requested", file.toString());
         }
@@ -471,9 +471,10 @@ public final class NativeBridge {
             return describe(blank);
         }
         if ("create_animation_scene".equals(op))
-            return NativeBridgeAnimation.create(app, workspace, findDocument(app, (String) request.get("model_document_uid")), request);
+            return NativeBridgeAnimation.tidy(app, () -> NativeBridgeAnimation.create(app, workspace,
+                findDocument(app, (String) request.get("model_document_uid")), request));
         var scene = NativeBridgeAnimation.find(app, (String) request.get("document_uid"));
-        if (scene != null) return NativeBridgeAnimation.execute(app, scene, workspace, op, request);
+        if (scene != null) return NativeBridgeAnimation.tidy(app, () -> NativeBridgeAnimation.execute(app, scene, workspace, op, request));
         CModelingDocument doc = findDocument(app, (String) request.get("document_uid"));
         CModelSource source = doc.getModelSource();
         checkRevision(doc, request);
@@ -2249,8 +2250,63 @@ public final class NativeBridge {
     private static void refreshNamePalettes(CModelingDocument doc) {
         // A local name is a source property. Refresh the displayed labels
         // without rebuilding model instances and parameter widgets.
-        doc.getCompletePack().updatePartPalette(true);
-        doc.getCompletePack().updateDeformerPalette(true);
+        refreshPalettes(() -> {
+            doc.getCompletePack().updatePartPalette(true);
+            doc.getCompletePack().updateDeformerPalette(true);
+        });
+    }
+
+    // Cubism registers a key listener for every widget in a static map and with the toolkit, and removes
+    // neither when a refresh replaces the widget, so each replaced palette stays in memory with all its rows.
+    // Take out the listeners of the palette widgets that this refresh detached from their window.
+    private static void refreshPalettes(Runnable refresh) {
+        var listeners = widgetKeyListeners();
+        var shown = new ArrayList<java.awt.event.KeyListener>();
+        if (listeners != null)
+            for (var listener : listeners.keySet()) if (inWindow(paletteComponent(listener))) shown.add(listener);
+        refresh.run();
+        for (var listener : shown) {
+            var component = paletteComponent(listener);
+            if (component == null || inWindow(component)) continue;
+            var dispatcher = listeners.remove(listener);
+            if (dispatcher != null) java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(dispatcher);
+        }
+    }
+
+    private static boolean inWindow(java.awt.Component component) {
+        return component != null && javax.swing.SwingUtilities.getWindowAncestor(component) != null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<java.awt.event.KeyListener,java.awt.event.AWTEventListener> widgetKeyListeners() {
+        try {
+            for (var field : Class.forName("com.live2d.util.f.n").getDeclaredFields()) {
+                if (field.getType() != HashMap.class
+                        || !(field.getGenericType() instanceof java.lang.reflect.ParameterizedType type)
+                        || type.getActualTypeArguments()[0] != java.awt.event.KeyListener.class) continue;
+                field.setAccessible(true);
+                return (Map<java.awt.event.KeyListener,java.awt.event.AWTEventListener>) field.get(null);
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            // An editor build without this map: nothing to take out.
+        }
+        return null;
+    }
+
+    /** The Swing component of the palette widget a key listener belongs to; null for any other listener. */
+    private static java.awt.Component paletteComponent(java.awt.event.KeyListener listener) {
+        try {
+            for (var field : listener.getClass().getDeclaredFields()) {
+                if (field.getType() != com.live2d.ui.m.class) continue;
+                field.setAccessible(true);
+                var widget = ((com.live2d.ui.m) field.get(listener)).a();
+                if (widget != null && widget.getClass().getName().startsWith("com.live2d.cubism.view.palette."))
+                    return widget.getSwingComponent();
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            // Not a widget's listener.
+        }
+        return null;
     }
 
     private static Object replayEdit(CModelingDocument doc, boolean redo) {
@@ -2279,9 +2335,11 @@ public final class NativeBridge {
 
     static void refresh(CModelingDocument doc) {
         NativeBridgeGl.reinitialize(doc.getModelSource());
-        doc.getCompletePack().updatePartPalette(true);
-        doc.getCompletePack().updateDeformerPalette(true);
-        doc.getCompletePack().updateParameter(true);
+        refreshPalettes(() -> {
+            doc.getCompletePack().updatePartPalette(true);
+            doc.getCompletePack().updateDeformerPalette(true);
+            doc.getCompletePack().updateParameter(true);
+        });
         doc.getCompletePack().updateTitle();
     }
 
@@ -2470,6 +2528,8 @@ public final class NativeBridge {
         int frames;
         // The model's GL buffers, handed over by close() for the context's disposal to delete.
         List<Object> discarded = List.of();
+        // Names of the buffers made by the frames after the first, for the context's disposal to delete.
+        final BitSet strays = new BitSet();
 
         @SuppressWarnings("unchecked")
         NativeRenderSession(String uid,CModelSource source,int width,int height,
@@ -2494,8 +2554,11 @@ public final class NativeBridge {
                 // Runs with the context current, just before it is destroyed. Cubism deletes
                 // neither the buffers nor the render targets it made here.
                 NativeBridgeGl.onDispose(wrapper,graphics -> {
-                    try { NativeBridgeGl.delete(graphics.a(),discarded,graphics.a().getContext()); }
-                    finally { NativeBridgeGl.releaseRenderTargets(graphics); }
+                    try {
+                        NativeBridgeGl.delete(graphics.a(),discarded,graphics.a().getContext());
+                        var names=strays.stream().toArray();
+                        if (names.length>0) graphics.a().glDeleteBuffers(names.length,names,0);
+                    } finally { NativeBridgeGl.releaseRenderTargets(graphics); }
                 });
             } catch (Throwable error) { model.disposeAll();wrapper.c();throw error; }
         }
@@ -2503,7 +2566,12 @@ public final class NativeBridge {
         com.live2d.graphics.CWritableImage render(com.live2d.cubism.doc.model.param.CParameterSet pose) throws Exception {
             model.getParameterSet().reinit(pose,com.live2d.core.a.a.b());
             com.live2d.cubism.view.ay.a.a(model,new com.live2d.cubism.doc.model.ax(null),null,null,null,false);
+            // Each frame Cubism makes three GL buffers for objects that the next frame replaces, without
+            // deleting them. The first frame also makes the model's own, which close() hands over.
+            var before=frames>0 ? NativeBridgeGl.bufferNames() : null;
             wrapper.d();capture=wrapper.e();frames++;
+            var made=before==null ? null : NativeBridgeGl.bufferNames();
+            if (made!=null) { made.andNot(before);strays.or(made); }
             // The context owns capture and its IntBuffer across frames. Return
             // an independent image; flushing capture would invalidate readback.
             if (width!=paddedWidth || height!=paddedHeight)

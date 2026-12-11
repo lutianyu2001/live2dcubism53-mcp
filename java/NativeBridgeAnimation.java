@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: MIT AND Apache-2.0
+// Modified by Tianyu (Sky) Lu in 2026: dispose the model tracks and model copies that animation operations leave, and refresh the project palette after closing an animation document
 package cubism53.mcp;
 
 import com.live2d.cubism.CEAppCtrl;
@@ -5,10 +9,15 @@ import com.live2d.cubism.CETargetVersion;
 import com.live2d.cubism.doc.animation.CAnimation;
 import com.live2d.cubism.doc.animation.CAnimationFileContent;
 import com.live2d.cubism.doc.animation.CSceneDocument;
+import com.live2d.cubism.doc.animation.CSceneInstance;
 import com.live2d.cubism.doc.animation.io.q;
 import com.live2d.cubism.doc.animation.movie.effect.attr.value.CCurveType;
 import com.live2d.cubism.doc.animation.movie.effect.attr.value.CMutableSequence;
+import com.live2d.cubism.doc.animation.movie.track.CMvTrack_Live2DModel_Instance;
 import com.live2d.cubism.doc.animation.movie.track.CMvTrack_Live2DModel_Source;
+import com.live2d.cubism.doc.animation.movie.track.resource.CResource_Linked_Model;
+import com.live2d.cubism.doc.model.CModel;
+import com.live2d.cubism.doc.model.CModelSource;
 import com.live2d.cubism.doc.modeling.CModelingDocument;
 import com.live2d.undo.SimpleUndo;
 import com.live2d.undo.GroupUndo;
@@ -32,6 +41,149 @@ final class NativeBridgeAnimation {
             if (entry instanceof CAnimationFileContent file) scenes.addAll(file.getSceneDocs());
         }
         return List.copyOf(scenes);
+    }
+
+    /**
+     * Runs an animation operation and disposes the model tracks and model copies it leaves without a scene.
+     *
+     * <p>Cubism gives a model track a copy of the linked model, and every copy enters the list its model keeps
+     * (CModelSource.getModelInstances). A motion export works on a copy of the track, which registers with the
+     * linked model's resource as one more user and is never taken out again, so each export leaves a track and
+     * a copy of the model with its meshes; the copies of a closed scene stay too, for as long as the model is
+     * open. After the operation:
+     * <ul>
+     * <li>a model track that became a user of a resource during the operation and belongs to no open scene is
+     *     disposed; a resource no open scene uses any more loses the tracks and resource entries of its closed
+     *     scenes, which Cubism leaves in its list, and is disposed once the list is empty;</li>
+     * <li>a copy is disposed when no track or scene instance of an open scene holds it and it either came into
+     *     being during the operation or was held by one before it.</li>
+     * </ul>
+     * Tracks and copies that were there before and belonged to no scene (the model's own views, an export made
+     * from the editor's menu) are not touched, and nothing is disposed while a scene is shown in a view, whose
+     * copies this does not know.
+     */
+    static <T> T tidy(CEAppCtrl app, java.util.concurrent.Callable<T> operation) throws Exception {
+        Map<CModelSource,Set<CModel>> before = null;
+        Set<CModel> held = null;
+        Map<CResource_Linked_Model,Set<Object>> users = null;
+        try {
+            if (scenes(app).stream().allMatch(scene -> scene.getViewContexts().isEmpty())) {
+                held = heldCopies(app);
+                before = copies(app);
+                users = resourceUsers(app);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            System.err.println("Cubism53 bridge: model copies of scenes not tidied: " + error);
+        }
+        try {
+            return operation.call();
+        } finally {
+            if (before != null && held != null && users != null) {
+                try {
+                    if (scenes(app).stream().allMatch(scene -> scene.getViewContexts().isEmpty())) {
+                        disposeStrayTracks(app, users);
+                        disposeUnheld(app, before, held);
+                    }
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                    System.err.println("Cubism53 bridge: model copies of scenes not tidied: " + error);
+                }
+            }
+        }
+    }
+
+    private static void disposeStrayTracks(CEAppCtrl app, Map<CResource_Linked_Model,Set<Object>> before) {
+        var tracks = NativeBridgeAnimation.<Object>identitySet();
+        for (var scene : scenes(app)) tracks.addAll(scene.getSceneSource().getAllTracks());
+        var after = resourceUsers(app);
+        var resources = NativeBridgeAnimation.<CResource_Linked_Model>identitySet();
+        resources.addAll(before.keySet());
+        resources.addAll(after.keySet());
+        for (var resource : resources) {
+            var known = before.get(resource);
+            for (Object user : List.copyOf(resource.getResourceUserList()))
+                if (user instanceof CMvTrack_Live2DModel_Source track && !tracks.contains(track)
+                        && (known == null || !known.contains(track)))
+                    track.dispose();
+            if (after.containsKey(resource)) continue;
+            // No open scene uses the resource any more: what is left in its list belongs to closed scenes.
+            resource.getResourceUserList().removeIf(user -> user instanceof CMvTrack_Live2DModel_Source
+                || user instanceof com.live2d.cubism.doc.animation.movie.res.CResourceData);
+            if (resource.getResourceUserList().isEmpty()) resource.dispose(false);
+        }
+    }
+
+    /** The linked-model resources of the open scenes, each with its users. */
+    private static Map<CResource_Linked_Model,Set<Object>> resourceUsers(CEAppCtrl app) {
+        var users = new IdentityHashMap<CResource_Linked_Model,Set<Object>>();
+        for (var scene : scenes(app))
+            for (var track : scene.getSceneSource().getAllTracks())
+                if (track instanceof CMvTrack_Live2DModel_Source model && model.getResourceRef() != null) {
+                    var set = NativeBridgeAnimation.<Object>identitySet();
+                    set.addAll(model.getResourceRef().getResourceUserList());
+                    users.put(model.getResourceRef(), set);
+                }
+        return users;
+    }
+
+    private static void disposeUnheld(CEAppCtrl app, Map<CModelSource,Set<CModel>> before, Set<CModel> held)
+            throws ReflectiveOperationException {
+        var live = heldCopies(app);
+        var after = copies(app);
+        for (var source : before.keySet()) after.putIfAbsent(source, identitySet());
+        for (var entry : after.entrySet()) {
+            var source = entry.getKey();
+            var known = before.get(source);
+            for (var copy : List.copyOf(source.getModelInstances())) {
+                if (copy == source.getCurrentInstance() || live.contains(copy)) continue;
+                // A model first seen after the operation was loaded by it, and so were all of its copies.
+                if (known != null && known.contains(copy) && !held.contains(copy)) continue;
+                copy.disposeAll();
+            }
+        }
+    }
+
+    private static <T> Set<T> identitySet() {
+        return Collections.newSetFromMap(new IdentityHashMap<>());
+    }
+
+    /** The copies of every open model and of every model a track of an open scene has loaded. */
+    private static Map<CModelSource,Set<CModel>> copies(CEAppCtrl app) {
+        var sources = NativeBridgeAnimation.<CModelSource>identitySet();
+        for (var document : app.getAllDocs())
+            if (document instanceof CModelingDocument model && model.getModelSource() != null) sources.add(model.getModelSource());
+        for (var scene : scenes(app))
+            for (var track : scene.getSceneSource().getAllTracks())
+                if (track instanceof CMvTrack_Live2DModel_Source model && model.getCachedModel_dontUseDirect$cubism() != null)
+                    sources.add(model.getCachedModel_dontUseDirect$cubism());
+        var copies = new IdentityHashMap<CModelSource,Set<CModel>>();
+        for (var source : sources) {
+            var set = NativeBridgeAnimation.<CModel>identitySet();
+            set.addAll(source.getModelInstances());
+            copies.put(source, set);
+        }
+        return copies;
+    }
+
+    /** The copies that the tracks and scene instances of the open scenes hold, Cubism's instances for calculation included. */
+    private static Set<CModel> heldCopies(CEAppCtrl app) throws ReflectiveOperationException {
+        var instances = NativeBridgeAnimation.<CSceneInstance>identitySet();
+        for (var scene : scenes(app)) instances.addAll(scene.getSceneSource().getSceneInstances());
+        var cache = Class.forName("com.live2d.cubism.doc.animation.paramCtrl.b").getDeclaredField("b");
+        cache.setAccessible(true);
+        for (var instance : ((Map<?,?>) cache.get(null)).values())
+            if (instance instanceof CSceneInstance scene) instances.add(scene);
+        var held = NativeBridgeAnimation.<CModel>identitySet();
+        for (var scene : scenes(app))
+            for (var track : scene.getSceneSource().getAllTracks())
+                if (track instanceof CMvTrack_Live2DModel_Source model && model.getFormAnimationSet() != null
+                        && model.getFormAnimationSet().getTrackInstance() != null
+                        && model.getFormAnimationSet().getTrackInstance().get_modelInstance$cubism() != null)
+                    held.add(model.getFormAnimationSet().getTrackInstance().get_modelInstance$cubism());
+        for (var instance : instances)
+            for (var track : instance.getAllTracks())
+                if (track instanceof CMvTrack_Live2DModel_Instance model && model.get_modelInstance$cubism() != null)
+                    held.add(model.get_modelInstance$cubism());
+        return held;
     }
 
     static Object open(CEAppCtrl app, Path path) {
@@ -145,6 +297,7 @@ final class NativeBridgeAnimation {
                 } else {
                     for (var scene : content.getSceneDocs()) scene.closeDocument();
                     app.getCurrentProject().remove(content);
+                    app.getCompletePack().updateProject();
                 }
                 return map("close_requested", true);
             case "undo":
