@@ -241,6 +241,7 @@ CUBISM53_EDITOR_HOME=<EDITOR_HOME> CUBISM53_WORKSPACE=<MODEL_DIR> .venv/bin/pyth
 - 批量渲染和运行包组装需要 `request_id`。`reimport_psd`、`export_runtime_model` 使用 `execution=job` 时遵守同样约定。用 `job_status` 查询。桥接会话保留最近 256 条已完成作业，最长 24 小时。保留期内，相同请求 ID 和参数复用原作业。最近 4,096 条过期标记最多保留 7 天。记录过期后，先检查文档或产物，再为确实需要重新执行的作业生成新 ID。
 - 作业状态查询使用独立通道。普通请求满载时会返回可重试的忙碌错误。同步编辑超时后，若响应表明操作已开始，请先读回文档或检查输出再决定是否重试。
 - `export_runtime_model` 和 `export_runtime_package` 按模型里保存的编辑器导出对话框设置导出（隐藏的部件和 ArtMesh、纹理缩放、每单位像素数、原点）；模型没有保存设置时用对话框的默认值。`export_hidden_parts` 和 `export_hidden_meshes` 覆盖含义相同的两个选项，结果里列出实际采用的设置和各阶段耗时。导出时编辑器要合成每一页图集，期间窗口没有响应，图集页大的模型请用 `execution=job` 导出。
+- 导出会让编辑器的 JVM 把堆扩大几个 GB，按 JVM 的默认设置，导出结束后这部分堆不会还给系统。适配器加载时把 JVM 的 `MinHeapFreeRatio` 调低到 10、`MaxHeapFreeRatio` 调低到 30（已经更低的比例保持不变），每次运行时导出结束后间隔两秒做两次垃圾回收，把导出占用的堆还给系统。这两个比例在编辑器退出前一直有效。
 - 图集冲突按像素判定。一个材质的可见像素（alpha 在 255 中不低于 8）落进采样另一个材质的三角形里，算两者重叠；材质的可见像素或被采样的像素超出页面，算越界。每个冲突都报告像素数和范围。运行时导出的预检遇到冲突会拦截；`edit_texture_atlas` 的 `place` 和 `resize_page` 支持 `preflight=true`，在应用前报告冲突。只被隐藏的 ArtMesh 采样的材质不需要图集位置。
 - `compare_runtime_models` 接受工作区内的两个 `.model3.json`（或 `.moc3`）文件，按 ID 匹配对象：画布、参数、部件、变形器、ArtMesh 和 Glue，比较层级、键、关键形形状、不透明度、绘制顺序、颜色、遮罩和三角形。绑定在相同参数上但键不同的对象列在 `keys_changed` 下，并说明共有的键上关键形是否一致。`compare_textures=true` 时还比较每个 ArtMesh 三角形内的图集像素，材质在图集上移动过也能对应。`identical_except_changed_keys` 给出总的结论。同样的比较可以在命令行运行：`python -m bridge.moc3 <OLD_MODEL3_JSON> <NEW_MODEL3_JSON> [--no-textures]`。
 - PSD 重导入先用 `plan_psd_reimport` 检查冲突。缺失层保留原对象。图层重新出现且可唯一匹配同一来源的历史层时，会更新原材质。发生冲突时，把候选的 `key` 填入 `layer_map` 并重新预检。历史候选键形如 `来源GUID:图层键`。需要明确创建新层时，映射值可用 `new`。

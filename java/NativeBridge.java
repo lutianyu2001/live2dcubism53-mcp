@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: MIT AND Apache-2.0
-// Modified by Tianyu (Sky) Lu in 2026: read and set deformer opacity, take a per-request editor deadline, and delete the GL objects that edits and closed render sessions leave
+// Modified by Tianyu (Sky) Lu in 2026: read and set deformer opacity, take a per-request editor deadline, delete the GL objects that edits and closed render sessions leave, and return the heap an export grew
 package cubism53.mcp;
 
 import com.live2d.cubism.CEAppCtrl;
@@ -87,12 +87,28 @@ public final class NativeBridge {
             throw error;
         }
         listener = bound;
+        keepLessFreeHeap();
         Thread worker = new Thread(NativeBridge::serve, "Cubism53-native-bridge");
         // The JVM Attach listener can have a null context loader. Cubism's JSON
         // library needs the editor loader when a worker is the first to use it.
         worker.setContextClassLoader(CEAppCtrl.class.getClassLoader());
         worker.setDaemon(true);
         worker.start();
+    }
+
+    // The editor's JVM may grow its heap to all of the machine's memory, and a collection gives back only the
+    // free heap beyond MaxHeapFreeRatio, 70% unless the editor was started otherwise. With lower ratios the
+    // collections after an export return the heap the export grew.
+    private static void keepLessFreeHeap() {
+        try {
+            var options = java.lang.management.ManagementFactory
+                .getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean.class);
+            for (var limit : List.of(Map.entry("MinHeapFreeRatio", 10), Map.entry("MaxHeapFreeRatio", 30)))
+                if (Integer.parseInt(options.getVMOption(limit.getKey()).getValue()) > limit.getValue())
+                    options.setVMOption(limit.getKey(), limit.getValue().toString());
+        } catch (RuntimeException | LinkageError error) {
+            System.err.println("Cubism53 bridge: heap ratios unchanged: " + error);
+        }
     }
 
     private static ExecutorService workers(String name, int queueSize) {
@@ -314,6 +330,31 @@ public final class NativeBridge {
         var assets = NativeBridgeAssets.runtimeAssets(check, workspace, request, diagnostics);
         if (preflight) return NativeBridgeAssets.preflightRuntime(check, assets, diagnostics);
         if (!diagnostics.isEmpty()) throw new IllegalArgumentException("Runtime attachment preflight failed: " + diagnostics);
+        try {
+            return exportRuntime(document, check, assets, destination, deadline);
+        } finally {
+            returnHeap();
+        }
+    }
+
+    // One collection right after an export still finds part of the export in use (1.7 GB of a model with
+    // three 8192-pixel atlas pages); a second one shortly after returns that part too.
+    private static void returnHeap() {
+        var collector = new Thread(() -> {
+            System.gc();
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException error) {
+                return;
+            }
+            System.gc();
+        }, "Cubism53-heap");
+        collector.setDaemon(true);
+        collector.start();
+    }
+
+    private static Object exportRuntime(Callable<CModelingDocument> document, NativeBridgeAssets.RuntimeCheck check,
+            NativeBridgeAssets.RuntimeAssets assets, Path destination, long deadline) throws Exception {
         var export = onEditorThread(() -> NativeBridgeAssets.prepareRuntime(document.call(), check, assets), deadline);
         return NativeBridgeAssets.writeRuntime(export, workspace, destination, deadline);
     }
