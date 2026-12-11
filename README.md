@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03 and 5.3.04 on Windows, macOS, and Linux (through Wine). Its 94 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models without the editor. Canvas preview goes through Cubism's official local WebSocket API.
+Live2D Cubism 5.3 MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03 and 5.3.04 on Windows, macOS, and Linux (through Wine). Its 95 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models without the editor. Canvas preview goes through Cubism's official local WebSocket API.
 
 This project is a fork of [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) by [@OranImp](https://github.com/OranImp), maintained mainly for the maintainer's personal use on macOS. macOS is the platform it is tested on most.
 
@@ -213,6 +213,7 @@ All tool names start with `cubism_native_`.
 | `import_psd`, `plan_psd_reimport`, `reimport_psd` | Create a model from a PSD, preflight its layer mappings, and reimport. |
 | `edit_texture_atlas` | Inspect texture atlases, create or resize pages, lay out materials automatically, or place and rotate them manually. |
 | `create_animation_scene`, `set_timeline_keys` | Create or append a scene with a linked model and write native parameter curves. |
+| `edit_canvas_info` | Read or set the canvas size, pixel origin, and pixels per unit (PPU). Omit them all to read. Resizing keeps the artwork's pixel coordinates. |
 | `export_physics3`, `export_runtime_model`, `export_motion3` | Export physics, an SDK model and textures, or a motion from one track. |
 | `compare_runtime_models` | Compare two exported runtime models object by object, without the editor. |
 | `render_pose_set`, `job_status` | Render named poses and check render, automatic mesh, PSD, and SDK export jobs. |
@@ -247,6 +248,9 @@ All tool names start with `cubism_native_`.
 - Use `plan_psd_reimport` to check for conflicts before reimporting. Existing objects for missing layers stay in the model. When a restored layer uniquely matches a historical layer from the same PSD source, reimport updates the original material. To resolve a conflict, put the selected candidate's `key` in `layer_map` and run preflight again. Historical keys have the form `source_GUID:layer_key`. Use `new` as the mapping value to create a layer explicitly.
 - Call `edit_batch` with `mode=plan`, then submit the same edits with `plan_id`. The tool checks part moves in sequence. Changes to relevant document state invalidate the plan.
 - The native 5.3.03 SDK exporter omits ArtPaths. `export_runtime_package` blocks models with visible ArtPaths or ArtPaths that clip other objects. `export_runtime_model` reports omissions as warnings.
+- `preflight_runtime_export`, `export_runtime_model`, and `export_runtime_package` take `target_version="5.0"` or `"5.3"` (default 5.3). An export checks the format of the MOC3 it wrote and returns it as `moc_version`. The 5.0 target refuses parts rendered offscreen and blend modes beyond normal, add, and multiply.
+- `simulate_physics(execution="job", compact=true)` and `job_status(compact=true)` return only the state and the frame count; page through the frames with `job_status`. With `compact=true`, `batch_edit_timeline` and `remove_timeline_keys` return only the keys written or removed.
+- A pose comparison checks the baseline PNG against the SHA-256 in its manifest, and reports the result as `baseline_sha256_verified`.
 - `objects` accepts `sections`, `part_guid`, `parameter_id`, and `object_types`. Use the returned type name, such as `CArtMeshSource`. `parameter_id` matches direct normal parameter or Blend Shape bindings. `object` accepts `form_guids` to restrict the keyforms returned and `geometry=false` to omit vertices, topology, and UVs.
 - `simulate_physics` returns the frame-by-frame trace by default. Use `result_mode=summary` for ranges, `output_parameter_ids` to select outputs, or `execution=job` with `request_id` to poll asynchronously. Renders at 4K or higher reserve exclusive rendering capacity. If memory is insufficient, the render reports an error before allocating its buffers.
 - For expressions, `Add` is a delta, `Multiply` is a factor, and `Overwrite` sets an absolute value. Runtime package preflight and export use the same attachment checks. Diagnostics identify the file and field.

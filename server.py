@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 import math
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,6 +17,9 @@ from bridge.dispatch import RequestChannel
 from bridge.moc3 import compare as compare_models
 from bridge.preview import CanvasPreview
 from bridge.settings import workspace
+
+Int32 = Annotated[int, Field(strict=True, ge=-(2**31), le=2**31 - 1)]
+RuntimeFormat = Literal['5.0', '5.3']
 
 preview_client = None
 editor_requests = None
@@ -249,6 +252,23 @@ async def cubism_native_status(lightweight: bool = False) -> dict[str,Any]:
 async def cubism_native_document(document_uid:str) -> dict[str,Any]:
     """Read a specific native document and its warp grid coordinates."""
     return await native('describe',document_uid=document_uid)
+
+@mcp.tool()
+async def cubism_native_edit_canvas_info(document_uid: str, width: Int32 | None = None,
+                                          height: Int32 | None = None,
+                                          origin_x: Int32 | None = None, origin_y: Int32 | None = None,
+                                          pixels_per_unit: float | None = None,
+                                          expected_revision: str | None = None) -> dict[str, Any]:
+    """Read or edit native canvas pixel dimensions, pixel origin and positive PPU with one undo.
+
+    Omitted values keep their current values. Coordinates use the Editor's native pixel convention.
+    Artwork coordinates are retained when changing the canvas bounds.
+    """
+    options = {key: value for key, value in dict(width=width, height=height, origin_x=origin_x,
+               origin_y=origin_y, pixels_per_unit=pixels_per_unit).items() if value is not None}
+    return await native('edit_canvas_info', document_uid=document_uid,
+                        expected_revision=expected_revision, **options)
+
 
 @mcp.tool()
 async def cubism_native_import_png(document_uid:str,path:str,name:str,affine:list[float],draw_order:int=500) -> dict[str,Any]:
@@ -493,14 +513,17 @@ async def cubism_native_simulate_physics(document_uid:str,frames:list[dict[str,f
                                          result_mode: Literal['trace', 'summary'] = 'trace',
                                          execution: Literal['sync', 'job'] = 'sync',
                                          request_id: str | None = None,
-                                         trace_path: str | None = None) -> dict[str,Any]:
+                                         trace_path: str | None = None, compact: bool = False) -> dict[str,Any]:
     """Run Cubism's solver on isolated copies. Each frame supplies absolute drivers.
 
     Unspecified parameters reset to defaults each step. Does not change the editor pose.
     """
+    if compact and execution != 'job':
+        raise ValueError('compact requires execution=job')
+    options = {'compact': True} if compact else {}
     return await native('simulate_physics',document_uid=document_uid,frames=frames,
                         delta_seconds=delta_seconds,warmup_frames=warmup_frames, output_parameter_ids=output_parameter_ids,
-                        result_mode=result_mode, execution=execution, request_id=request_id, trace_path=trace_path)
+                        result_mode=result_mode, execution=execution, request_id=request_id, trace_path=trace_path, **options)
 
 
 @mcp.tool()
@@ -902,10 +925,11 @@ async def cubism_native_edit_animation_scene(document_uid: str, patch: Animation
 
 @mcp.tool()
 async def cubism_native_batch_edit_timeline(document_uid: str, edits: list[TimelineEdit],
-                                          frame_space: Literal['track', 'scene'] = 'track') -> dict[str, Any]:
+                                          frame_space: Literal['track', 'scene'] = 'track', compact: bool = False) -> dict[str, Any]:
     """Validate then update multiple native parameter curves with one undo entry."""
     return await native('batch_edit_timeline', document_uid=document_uid,
-                        edits=[edit.provided() for edit in edits], frame_space=frame_space)
+                        edits=[edit.provided() for edit in edits], frame_space=frame_space,
+                        **({'compact': True} if compact else {}))
 
 
 @mcp.tool()
@@ -947,7 +971,7 @@ async def cubism_native_export_physics3(document_uid: str, path: str) -> dict[st
 async def cubism_native_export_runtime_model(document_uid: str, directory: str, name: str | None = None,
                                             execution: Literal['sync', 'job'] = 'sync',
                                             request_id: str | None = None,
-                                            target_version: Literal['5.0', '5.3'] = '5.3',
+                                            target_version: RuntimeFormat = '5.3',
                                             export_hidden_parts: bool | None = None,
                                             export_hidden_meshes: bool | None = None) -> dict[str, Any]:
     """Export the native SDK model, atlas textures and referenced files to a new workspace directory.
@@ -1006,10 +1030,11 @@ async def cubism_native_get_timeline_keys(document_uid: str, track_guid: str, pa
 @mcp.tool()
 async def cubism_native_remove_timeline_keys(document_uid: str, track_guid: str, parameter_id: str,
                                              frames: list[int],
-                                          frame_space: Literal['track', 'scene'] = 'track') -> dict[str, Any]:
+                                          frame_space: Literal['track', 'scene'] = 'track', compact: bool = False) -> dict[str, Any]:
     """Delete existing integer-frame CAN3 keys as a single native undo."""
     return await native('remove_timeline_keys', document_uid=document_uid, track_guid=track_guid,
-                        parameter_id=parameter_id, frames=frames, frame_space=frame_space)
+                        parameter_id=parameter_id, frames=frames, frame_space=frame_space,
+                        **({'compact': True} if compact else {}))
 
 
 @mcp.tool()
@@ -1022,7 +1047,7 @@ async def cubism_native_sample_timeline_parameters(document_uid: str, track_guid
 
 
 @mcp.tool()
-async def cubism_native_preflight_runtime_export(document_uid: str, target_version: Literal['5.0', '5.3'] = '5.3',
+async def cubism_native_preflight_runtime_export(document_uid: str, target_version: RuntimeFormat = '5.3',
                                                  motions: list[RuntimeMotion] | None = None,
                                                  expressions: list[RuntimeExpression] | None = None,
                                                  physics_path: str | None = None) -> dict[str, Any]:
@@ -1034,7 +1059,7 @@ async def cubism_native_preflight_runtime_export(document_uid: str, target_versi
 
 @mcp.tool()
 async def cubism_native_export_runtime_package(document_uid: str, directory: str, request_id: str,
-                                               name: str | None = None, target_version: Literal['5.0', '5.3'] = '5.3',
+                                               name: str | None = None, target_version: RuntimeFormat = '5.3',
                                                motions: list[RuntimeMotion] | None = None,
                                                expressions: list[RuntimeExpression] | None = None,
                                                physics_path: str | None = None) -> dict[str, Any]:
@@ -1047,7 +1072,7 @@ async def cubism_native_export_runtime_package(document_uid: str, directory: str
 async def cubism_native_render_pose_set(document_uid: str, directory: str, poses: list[RenderPose],
                                        request_id: str, base_pose: Literal['current', 'default'] = 'default',
                                        width: int | None = None, height: int | None = None,
-                                       crop: tuple[int, int, int, int] | None = None,
+                                       crop: tuple[Int32, Int32, Int32, Int32] | None = None,
                                        baseline_manifest: str | None = None) -> dict[str, Any]:
     """Queue named native PNG poses, optional native-size crops and comparisons with a prior manifest."""
     options = {key: value for key, value in {'width': width, 'height': height}.items() if value is not None}
@@ -1058,11 +1083,15 @@ async def cubism_native_render_pose_set(document_uid: str, directory: str, poses
 
 @mcp.tool()
 async def cubism_native_job_status(job_id: str | None = None, request_id: str | None = None,
-                                  frame_offset: int = 0, frame_limit: int | None = None) -> dict[str, Any]:
+                                  frame_offset: int = 0, frame_limit: int | None = None, compact: bool = False) -> dict[str, Any]:
     """Read queued, running or completed job state by exactly one identifier."""
     if frame_offset < 0 or (frame_limit is not None and frame_limit < 1):
         raise ValueError('Use a non-negative frame_offset and positive frame_limit')
     options = {'frame_offset': frame_offset, 'frame_limit': frame_limit} if frame_offset or frame_limit is not None else {}
+    if compact:
+        if options:
+            raise ValueError('Use either compact status or frame pagination')
+        options['compact'] = True
     return await native('job_status', job_id=job_id, request_id=request_id, **options)
 
 
@@ -1121,7 +1150,7 @@ async def cubism_native_set_form_colors(document_uid: str, object_guid: str, for
 
 @mcp.tool()
 async def cubism_native_replace_mesh_texture_resized(document_uid: str, object_guid: str, path: str,
-                                                     origin_offset: tuple[int, int],
+                                                     origin_offset: tuple[Int32, Int32],
                                                      atlas_placement: AtlasPosition | None = None) -> dict[str, Any]:
     """Bind an independent PNG material. Offset is the new origin in old image pixels."""
     return await native('replace_mesh_texture_resized', document_uid=document_uid, object_guid=object_guid,

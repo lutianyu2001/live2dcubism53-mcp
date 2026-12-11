@@ -483,6 +483,7 @@ public final class NativeBridge {
             throw new IllegalStateException("Automatic mesh generation is running: " + activeAutoMesh.id);
         switch (op) {
             case "describe": return describe(doc);
+            case "edit_canvas_info": return NativeBridgeModel.editCanvas(doc, request);
             case "create_part": {
                 var parent = request.get("parent_part_guid") instanceof String guid ? requirePart(source, guid) : source.getRootPart();
                 var id = new com.live2d.cubism.doc.model.id.CPartId("Part" + UUID.randomUUID().toString().replace("-", ""));
@@ -949,6 +950,7 @@ public final class NativeBridge {
             "name", source.getName(), "file_editor_edition_code", source.getEditorEdition() == null ? null : source.getEditorEdition().a(),
             "target_version", String.valueOf(source.getTargetVersion()),
             "canvas_width", source.getCanvas().getPixelWidth(), "canvas_height", source.getCanvas().getPixelHeight(),
+            "canvas_info", NativeBridgeModel.canvasInfo(source),
             "drawables", source.getDrawableSourceSet().getSources().size(), "deformers", deformers,
             "materials",source.getTextureManager().getAllModelImages().size(),
             "modified", doc.isModifiedAfterSaving(), "undo_position", doc.getUndoManager().getCurrentPos(),
@@ -1815,7 +1817,7 @@ public final class NativeBridge {
         return result;
     }
 
-    private static ACParameterControllableSource findKeyformObject(CModelSource source, String guid) {
+    static ACParameterControllableSource findKeyformObject(CModelSource source, String guid) {
         for (var glue : glues(source)) if (guid.equals(glue.getGuid().getUuidString())) return glue;
         return findObject(source, guid);
     }
@@ -2118,7 +2120,7 @@ public final class NativeBridge {
         }
     }
 
-    private static Map<String,ACParameterControllableSource> nameTargets(CModelSource source) {
+    private static Map<String,ACParameterControllableSource> objectIndex(CModelSource source) {
         var targets = new HashMap<String,ACParameterControllableSource>();
         for (var items : List.of(source.getDrawableSourceSet().getSources(), source.getDeformerSourceSet().getSources(),
                                  source.getPartSourceSet().getSources())) {
@@ -2135,7 +2137,7 @@ public final class NativeBridge {
         if (edits.isEmpty()) throw new IllegalArgumentException("At least one edit is required");
         var source = doc.getModelSource();
         boolean namesOnly = edits.stream().allMatch(edit -> "rename_object".equals(((Map<?,?>) edit).get("operation")));
-        var targets = namesOnly ? nameTargets(source) : Map.<String,ACParameterControllableSource>of();
+        var targets = namesOnly ? objectIndex(source) : Map.<String,ACParameterControllableSource>of();
         var names = new LinkedHashMap<ACParameterControllableSource,String>();
         var operations = new ArrayList<Map<String,Object>>();
         var impact = new ArrayList<Object>();
@@ -2166,7 +2168,7 @@ public final class NativeBridge {
                 if (!bindings.add(List.of(guid, paramId)))
                     throw new IllegalArgumentException("Only one grid edit per object and parameter is allowed in a batch");
             }
-            snapshots.computeIfAbsent(guid, key -> keyformObjectInfo(object));
+            snapshots.computeIfAbsent(guid, key -> namesOnly ? object.getLocalName() : keyformObjectInfo(object));
             args.put("operation", operation);
             args.put("document_uid", doc.getDocumentUID());
             operations.add(args);
@@ -2189,7 +2191,9 @@ public final class NativeBridge {
             } finally { batchPreflight = false; }
         }
 
-        var fingerprint = map("file", doc.getFile() == null ? null : doc.getFile().toString(), "modified", doc.getLastModifiedTime(),
+        var fingerprint = namesOnly
+            ? map("revision", revision(doc), "operations", operations, "names", snapshots)
+            : map("file", doc.getFile() == null ? null : doc.getFile().toString(), "modified", doc.getLastModifiedTime(),
             "undo", doc.getUndoManager().getCurrentPos(), "operations", operations, "snapshots", snapshots,
             "part_order", initialParts);
         String plan = digestJson(fingerprint);
@@ -2325,8 +2329,15 @@ public final class NativeBridge {
     }
 
     private static Object evaluate(CModelSource source, Map<String,Object> request) {
-        var items = ((List<?>) request.get("object_guids")).stream()
-            .map(id -> findObject(source, nonblank(id, "object_guid"))).toList();
+        var ids = (List<?>) request.get("object_guids");
+        var targets = ids.size() > 1 ? objectIndex(source) : null;
+        var items = ids.stream().map(value -> {
+            String id = nonblank(value, "object_guid");
+            if (targets == null) return findObject(source, id);
+            var item = targets.get(id);
+            if (item == null) throw new IllegalArgumentException("Mesh or deformer not found: " + id);
+            return item;
+        }).toList();
         var model = source.createModelInstance(com.live2d.graphics3d.rendering.RenderType.NORMAL);
         try {
             var base = pose(source, (String) request.get("base_pose"), Map.of());
@@ -2559,11 +2570,15 @@ public final class NativeBridge {
 
     static int integer(Map<String,Object> request, String key, int fallback) {
         Object value = request.get(key);
-        if (value == null) return fallback;
+        return value == null ? fallback : integer(value, key);
+    }
+
+    static int integer(Object value, String label) {
         if (!(value instanceof Number number) || number.doubleValue() != number.intValue())
-            throw new IllegalArgumentException(key + " must be a 32-bit integer");
+            throw new IllegalArgumentException(label + " must be a 32-bit integer");
         return number.intValue();
     }
+
     private static int canvasDimension(Map<String,Object> request, String key, int minimum) {
         if (!(request.get(key) instanceof Number value)) {
             throw new IllegalArgumentException("Canvas " + key + " in pixels is required");

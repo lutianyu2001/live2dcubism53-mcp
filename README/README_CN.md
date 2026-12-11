@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP 是一个 MCP stdio 服务器，用来在 Windows、macOS 和 Linux（通过 Wine）上操作 Live2D Cubism Editor 5.3.03 和 5.3.04。它的 94 个工具在正在运行的编辑器进程内部调用建模、动画、物理、渲染和导出功能，还能不经过编辑器比较导出的运行时模型。画布预览使用 Cubism 官方的本机 WebSocket API。
+Live2D Cubism 5.3 MCP 是一个 MCP stdio 服务器，用来在 Windows、macOS 和 Linux（通过 Wine）上操作 Live2D Cubism Editor 5.3.03 和 5.3.04。它的 95 个工具在正在运行的编辑器进程内部调用建模、动画、物理、渲染和导出功能，还能不经过编辑器比较导出的运行时模型。画布预览使用 Cubism 官方的本机 WebSocket API。
 
 本项目 fork 自 [@OranImp](https://github.com/OranImp) 的 [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp)，主要供维护者个人在 macOS 上使用，测试最多的平台也是 macOS。
 
@@ -213,6 +213,7 @@ CUBISM53_EDITOR_HOME=<EDITOR_HOME> CUBISM53_WORKSPACE=<MODEL_DIR> .venv/bin/pyth
 | `import_psd`、`plan_psd_reimport`、`reimport_psd` | 从 PSD 新建模型、预检图层映射和应用重导入 |
 | `edit_texture_atlas` | 检查图集、新建或调整页、自动排布、手动定位与旋转材质 |
 | `create_animation_scene`、`set_timeline_keys` | 创建或追加关联模型的场景，写入原生参数曲线 |
+| `edit_canvas_info` | 查询或设置画布尺寸、像素原点和 PPU，都不填时只查询。调整尺寸时保留图形的像素坐标 |
 | `export_physics3`、`export_runtime_model`、`export_motion3` | 导出物理文件、SDK 模型及纹理、单轨动作 |
 | `compare_runtime_models` | 不经过编辑器，逐个对象比较两份导出的运行时模型 |
 | `render_pose_set`、`job_status` | 批量渲染命名姿态，查询批量渲染、原生布网、PSD 和 SDK 导出任务 |
@@ -247,6 +248,9 @@ CUBISM53_EDITOR_HOME=<EDITOR_HOME> CUBISM53_WORKSPACE=<MODEL_DIR> .venv/bin/pyth
 - PSD 重导入先用 `plan_psd_reimport` 检查冲突。缺失层保留原对象。图层重新出现且可唯一匹配同一来源的历史层时，会更新原材质。发生冲突时，把候选的 `key` 填入 `layer_map` 并重新预检。历史候选键形如 `来源GUID:图层键`。需要明确创建新层时，映射值可用 `new`。
 - `edit_batch` 先用 `mode=plan` 获取凭据，再提交同一组编辑与 `plan_id`。部件移动按顺序预检，计划在相关文档状态改变后失效。
 - 5.3.03 的原生 SDK 导出会移除 ArtPath。`export_runtime_package` 会拦截使用可见 ArtPath 或将其用于裁剪的模型。`export_runtime_model` 会返回有关丢失的警告。
+- `preflight_runtime_export`、`export_runtime_model` 和 `export_runtime_package` 可以指定 `target_version="5.0"` 或 `"5.3"`，默认是 5.3。导出后会核对写出的 MOC3 的实际版本，并以 `moc_version` 返回。目标为 5.0 时，使用部件离屏渲染或正常、加算、乘算以外混合模式的模型会被拒绝。
+- `simulate_physics(execution="job", compact=true)` 和 `job_status(compact=true)` 只返回状态和帧数，逐帧内容用 `job_status` 分页读取。`batch_edit_timeline` 和 `remove_timeline_keys` 指定 `compact=true` 时，只返回实际写入或删除的关键帧。
+- 姿态比较会用清单里记录的 SHA-256 核对基线 PNG，核对结果见 `baseline_sha256_verified`。
 - `objects` 可指定 `sections`、`part_guid`、`parameter_id` 及 `object_types`。类型使用返回的名称，例如 `CArtMeshSource`。`parameter_id` 匹配对象的直接普通参数或 Blend Shape 绑定。`object` 可用 `form_guids` 限定关键形，或用 `geometry=false` 省略顶点、网格和 UV。
 - `simulate_physics` 默认返回逐帧轨迹。`result_mode=summary` 返回选定输出的范围，`output_parameter_ids` 用来限定输出，`execution=job` 配合 `request_id` 可异步轮询。4K 及以上的渲染作业独占渲染额度，内存不足时会在分配缓冲前报错。
 - 表情文件的 `Add` 是增量，`Multiply` 是倍率，`Overwrite` 是绝对值。运行包预检和打包使用相同的附件校验，诊断包含出错文件及字段。

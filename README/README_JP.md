@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP は、Windows、macOS、Linux（Wine 経由）で Live2D Cubism Editor 5.3.03 と 5.3.04 を操作する MCP stdio サーバーです。94 個のツールが、起動中のエディタのプロセス内でモデリング、アニメーション、物理演算、レンダリング、書き出しの各機能を呼び出します。書き出したランタイムモデルの比較は、エディタなしで行えます。キャンバスのプレビューには Cubism 公式のローカル WebSocket API を使用します。
+Live2D Cubism 5.3 MCP は、Windows、macOS、Linux（Wine 経由）で Live2D Cubism Editor 5.3.03 と 5.3.04 を操作する MCP stdio サーバーです。95 個のツールが、起動中のエディタのプロセス内でモデリング、アニメーション、物理演算、レンダリング、書き出しの各機能を呼び出します。書き出したランタイムモデルの比較は、エディタなしで行えます。キャンバスのプレビューには Cubism 公式のローカル WebSocket API を使用します。
 
 このプロジェクトは、[@OranImp](https://github.com/OranImp) による [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) のフォークで、主にメンテナー個人が macOS で使うために保守しています。最も多くテストしているプラットフォームも macOS です。
 
@@ -213,6 +213,7 @@ Windows では、`launcher.py setup` がエディタを検出し（起動中の�
 | `import_psd`、`plan_psd_reimport`、`reimport_psd` | PSD からモデルを作成し、レイヤーの対応を事前確認して再読み込みします。 |
 | `edit_texture_atlas` | テクスチャアトラスの確認、ページの追加やサイズ変更、マテリアルの自動配置や手動配置・回転を行います。 |
 | `create_animation_scene`、`set_timeline_keys` | モデルをリンクしたシーンの作成・追加や、パラメータカーブへのキーの書き込みを行います。 |
+| `edit_canvas_info` | キャンバスの寸法、ピクセル原点、PPU を取得・変更します。すべて省略すると取得のみ行います。寸法を変えても画像のピクセル座標は保持されます。 |
 | `export_physics3`、`export_runtime_model`、`export_motion3` | 物理演算ファイル、SDK 用モデルとテクスチャ、単一トラックのモーションを書き出します。 |
 | `compare_runtime_models` | 書き出した 2 つのランタイムモデルを、エディタを使わずにオブジェクト単位で比較します。 |
 | `render_pose_set`、`job_status` | 名前付きポーズをまとめて描画し、レンダリング、メッシュ自動生成、PSD、SDK 書き出しのジョブ状態を確認します。 |
@@ -247,6 +248,9 @@ Windows では、`launcher.py setup` がエディタを検出し（起動中の�
 - PSD の再読み込み前に `plan_psd_reimport` で競合を確認します。見つからないレイヤーに対応する既存のオブジェクトは保持されます。復帰したレイヤーが同じ PSD の履歴と一意に対応する場合は、元のマテリアルを更新します。競合を解消するには候補の `key` を `layer_map` に入れてもう一度事前確認します。履歴のキーは `ソースGUID:レイヤーキー` の形式です。新しいレイヤーとして作成する場合は、対応先に `new` を指定します。
 - `edit_batch` では `mode=plan` で計画を作り、同じ編集内容と `plan_id` を送信して適用します。パーツの移動は指定した順番で検証されます。関連するドキュメントの状態が変わると計画は無効になります。
 - 5.3.03 のエディタの SDK 書き出しではアートパスが省略されます。表示中のアートパスやクリッピングに使われるアートパスがあるモデルは、`export_runtime_package` で書き出しが中断されます。`export_runtime_model` では省略に関する警告が返ります。
+- `preflight_runtime_export`、`export_runtime_model`、`export_runtime_package` では `target_version="5.0"` または `"5.3"` を指定できます（既定値は 5.3）。書き出した MOC3 の形式を検証し、`moc_version` として返します。5.0 を指定した場合、パーツのオフスクリーン描画や、通常・加算・乗算以外のブレンドモードを使うモデルは拒否されます。
+- `simulate_physics(execution="job", compact=true)` と `job_status(compact=true)` は状態とフレーム数だけを返します。フレームの内容は `job_status` のページ指定で取得します。`batch_edit_timeline` と `remove_timeline_keys` で `compact=true` を指定すると、書き込んだキーや削除したキーだけが返ります。
+- ポーズ比較では、マニフェストに記録された SHA-256 で比較元の PNG を検証し、結果を `baseline_sha256_verified` で返します。
 - `objects` では `sections`、`part_guid`、`parameter_id`、`object_types` を指定できます。型には `CArtMeshSource` のように、ツールが返した名前を使います。`parameter_id` は通常パラメータやブレンドシェイプへの直接のバインドを対象とします。`object` では `form_guids` でキーフォームを絞り込み、`geometry=false` で頂点、トポロジー、UV を省略できます。
 - `simulate_physics` は既定でフレームごとの出力を返します。`result_mode=summary` で出力の範囲を取得でき、`output_parameter_ids` で出力を絞り込めます。`execution=job` と `request_id` を指定すると、状態を非同期で確認できます。4K 以上のレンダリングはレンダリング枠を専有します。メモリが不足する場合は、描画用バッファを確保する前にエラーが返ります。
 - 表情データの `Add` は加算、`Multiply` は乗算、`Overwrite` は絶対値での上書きです。ランタイムパッケージの事前確認と書き出しでは同じ添付ファイル検証が使われ、診断結果には対象ファイルとフィールドが含まれます。
