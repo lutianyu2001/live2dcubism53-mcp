@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: MIT AND Apache-2.0
-// Modified by Tianyu (Sky) Lu in 2026: read and set deformer opacity, take a per-request editor deadline, delete the GL objects that edits and closed render sessions leave, return the heap an export grew, and take out the key listeners of the palettes a refresh replaced
+// Modified by Tianyu (Sky) Lu in 2026: read and set deformer opacity, take a per-request editor deadline, delete the GL objects that edits and closed render sessions leave, return the heap an export grew, take out the key listeners of the palettes a refresh replaced, and redraw the editor's windows on request
 package cubism53.mcp;
 
 import com.live2d.cubism.CEAppCtrl;
@@ -427,6 +427,7 @@ public final class NativeBridge {
                     : current instanceof CSceneDocument d ? d.getDocumentUID() : null));
             return status;
         }
+        if ("redraw_windows".equals(op)) return redrawWindows();
         if ("open_project".equals(op) || "find_open_project".equals(op)) {
             String requestedPath = nonblank(request.get("path"), "path");
             String suffix = requestedPath.toLowerCase(Locale.ROOT).endsWith(".can3") ? ".can3" : ".cmo3";
@@ -929,6 +930,24 @@ public final class NativeBridge {
                 app.command_close(doc); return map("close_requested", true);
             default: throw new IllegalArgumentException("Unsupported operation: " + op);
         }
+    }
+
+    /**
+     * Makes each shown window of the editor draw itself again. A window that macOS showed while the screen was
+     * locked stays grey after the unlock, and neither a repaint, a change of size nor hiding and showing it brings
+     * it back: its native window is thrown away and made again, which keeps the Swing contents.
+     */
+    private static Map<String,Object> redrawWindows() {
+        List<Object> windows = new ArrayList<>();
+        for (java.awt.Window window : java.awt.Window.getWindows()) {
+            if (!window.isDisplayable() || !window.isVisible()) continue;
+            window.setVisible(false);
+            window.removeNotify();
+            window.setVisible(true);
+            windows.add(window instanceof java.awt.Frame frame ? frame.getTitle()
+                : window instanceof java.awt.Dialog dialog ? dialog.getTitle() : window.getClass().getSimpleName());
+        }
+        return map("redrawn", windows);
     }
 
     private static CModelingDocument findDocument(CEAppCtrl app, String uid) {

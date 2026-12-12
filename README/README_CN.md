@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP 是一个 MCP stdio 服务器，用来在 Windows、macOS 和 Linux（通过 Wine）上操作 Live2D Cubism Editor 5.3.03 和 5.3.04。它的 95 个工具在正在运行的编辑器进程内部调用建模、动画、物理、渲染和导出功能，还能不经过编辑器比较导出的运行时模型。画布预览使用 Cubism 官方的本机 WebSocket API。
+Live2D Cubism 5.3 MCP 是一个 MCP stdio 服务器，用来在 Windows、macOS 和 Linux（通过 Wine）上操作 Live2D Cubism Editor 5.3.03 和 5.3.04。它的 96 个工具在正在运行的编辑器进程内部调用建模、动画、物理、渲染和导出功能，还能不经过编辑器比较导出的运行时模型。画布预览使用 Cubism 官方的本机 WebSocket API。
 
 本项目 fork 自 [@OranImp](https://github.com/OranImp) 的 [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp)，主要供维护者个人在 macOS 上使用，测试最多的平台也是 macOS。
 
@@ -193,6 +193,7 @@ CUBISM53_EDITOR_HOME=<EDITOR_HOME> CUBISM53_WORKSPACE=<MODEL_DIR> .venv/bin/pyth
 | `evaluate` | 使用独立模型实例执行原生插值和画布顶点求值，保留当前文档预览参数 |
 | `render_png` | 原生离屏透明 PNG，使用独立参数副本 |
 | `release_renderers` | 释放指定文档的缓存渲染会话 |
+| `redraw_windows` | 让编辑器的窗口重新绘制，用于锁屏时启动的编辑器在解锁后窗口一片灰的情况。每个窗口会消失一下再出现 |
 | `undo`、`redo` | 原生文档撤销/重做 |
 | `create_parameter` | 在根参数组创建普通参数，使用原生参数工厂与撤销 |
 | `update_parameter` | 修改普通参数名称、说明、范围和默认值 |

@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 OranImp
 # SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 # SPDX-License-Identifier: MIT AND Apache-2.0
-# Modified by Tianyu (Sky) Lu in 2026: add the runtime model comparison tool and the export and deformer opacity options
+# Modified by Tianyu (Sky) Lu in 2026: add the runtime model comparison tool, the export and deformer opacity options,
+# and the window redraw tool
 """MCP for the in-process adapter for verified Cubism 5.3 builds."""
 from __future__ import annotations
 import asyncio
@@ -500,6 +501,11 @@ async def cubism_native_physics(document_uid:str) -> dict[str,Any]:
 async def cubism_native_release_renderers(document_uid:str) -> dict[str,Any]:
     """Close this document's cached offscreen render sessions to return editor memory."""
     return await native('release_renderers',document_uid=document_uid)
+
+@mcp.tool()
+async def cubism_native_redraw_windows() -> dict[str,Any]:
+    """Make the editor's windows draw themselves again, for a window that stays grey after the screen is unlocked."""
+    return await native('redraw_windows')
 
 @mcp.tool()
 async def cubism_native_import_physics3(document_uid:str,path:str,replace:bool=False,

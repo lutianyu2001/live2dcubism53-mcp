@@ -212,7 +212,7 @@ async def exercise(spec, env, work, legacy, expected_version, probe, preview_por
     async with stdio_client(config) as (r,w), ClientSession(r,w) as mcp:
         await mcp.initialize()
         definitions = {tool.name: tool.model_dump(mode='json') for tool in (await mcp.list_tools()).tools}
-        assert len(definitions) == 95
+        assert len(definitions) == 96
         successful = set()
 
         async def invoke(op, *, reject=None, **kwargs):

@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03 and 5.3.04 on Windows, macOS, and Linux (through Wine). Its 95 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models without the editor. Canvas preview goes through Cubism's official local WebSocket API.
+Live2D Cubism 5.3 MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03 and 5.3.04 on Windows, macOS, and Linux (through Wine). Its 96 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models without the editor. Canvas preview goes through Cubism's official local WebSocket API.
 
 This project is a fork of [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) by [@OranImp](https://github.com/OranImp), maintained mainly for the maintainer's personal use on macOS. macOS is the platform it is tested on most.
 
@@ -193,6 +193,7 @@ All tool names start with `cubism_native_`.
 | `evaluate` | Evaluate interpolation and canvas vertices in an isolated model instance while preserving the document's preview parameters. |
 | `render_png` | Render a transparent PNG offscreen with an independent parameter copy. |
 | `release_renderers` | Release a document's cached render sessions. |
+| `redraw_windows` | Make the editor's windows draw themselves again, for windows left grey after the editor started while the screen was locked. Each window disappears for a moment. |
 | `undo`, `redo` | Undo or redo operations on the native document. |
 | `create_parameter` | Create a normal parameter in the root group with the native factory and undo. |
 | `update_parameter` | Change a normal parameter's name, description, range, or default. |

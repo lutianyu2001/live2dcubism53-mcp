@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP は、Windows、macOS、Linux（Wine 経由）で Live2D Cubism Editor 5.3.03 と 5.3.04 を操作する MCP stdio サーバーです。95 個のツールが、起動中のエディタのプロセス内でモデリング、アニメーション、物理演算、レンダリング、書き出しの各機能を呼び出します。書き出したランタイムモデルの比較は、エディタなしで行えます。キャンバスのプレビューには Cubism 公式のローカル WebSocket API を使用します。
+Live2D Cubism 5.3 MCP は、Windows、macOS、Linux（Wine 経由）で Live2D Cubism Editor 5.3.03 と 5.3.04 を操作する MCP stdio サーバーです。96 個のツールが、起動中のエディタのプロセス内でモデリング、アニメーション、物理演算、レンダリング、書き出しの各機能を呼び出します。書き出したランタイムモデルの比較は、エディタなしで行えます。キャンバスのプレビューには Cubism 公式のローカル WebSocket API を使用します。
 
 このプロジェクトは、[@OranImp](https://github.com/OranImp) による [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) のフォークで、主にメンテナー個人が macOS で使うために保守しています。最も多くテストしているプラットフォームも macOS です。
 
@@ -193,6 +193,7 @@ Windows では、`launcher.py setup` がエディタを検出し（起動中の�
 | `evaluate` | 独立したモデルインスタンスで補間とキャンバス座標を計算し、元のドキュメントのプレビュー値を保持します。 |
 | `render_png` | 独立したパラメータのコピーを使い、オフスクリーンで透過 PNG を描画します。 |
 | `release_renderers` | 指定したドキュメントのレンダリングキャッシュを解放します。 |
+| `redraw_windows` | エディタのウィンドウを描き直します。画面ロック中に起動したエディタで、ロック解除後もウィンドウが灰色のままのときに使います。各ウィンドウは一瞬消えてから再表示されます。 |
 | `undo`、`redo` | エディタのドキュメント操作を取り消す、またはやり直します。 |
 | `create_parameter` | 通常パラメータをルートグループに作成します。取り消しに対応します。 |
 | `update_parameter` | 通常パラメータの名前、説明、範囲、既定値を変更します。 |
