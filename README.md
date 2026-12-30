@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03, 5.3.04, and 5.3.05 on Windows, macOS, and Linux (through Wine). Its 96 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models without the editor. Canvas preview goes through Cubism's official local WebSocket API.
+Live2D Cubism 5.3 MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03, 5.3.04, and 5.3.05 on Windows, macOS, and Linux (through Wine). Its 97 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models and record another editor version in a copy of a model file without the editor. Canvas preview goes through Cubism's official local WebSocket API.
 
 This project is a fork of [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) by [@OranImp](https://github.com/OranImp), maintained mainly for the maintainer's personal use on macOS. macOS is the platform it is tested on most.
 
@@ -216,6 +216,7 @@ All tool names start with `cubism_native_`.
 | `edit_canvas_info` | Read or set the canvas size, pixel origin, and pixels per unit (PPU). Omit them all to read. Resizing keeps the artwork's pixel coordinates. |
 | `export_physics3`, `export_runtime_model`, `export_motion3` | Export physics, an SDK model and textures, or a motion from one track. |
 | `compare_runtime_models` | Compare two exported runtime models object by object, without the editor. |
+| `set_file_version` | Write a copy of a `.cmo3` that records editor 5.3.03, 5.3.04, or 5.3.05, without the editor. Only the recorded version changes. |
 | `render_pose_set`, `job_status` | Render named poses and check render, automatic mesh, PSD, and SDK export jobs. |
 | `inspect_model_dependencies`, `edit_batch` | Look up model dependencies and preflight and apply edits in one native undo group. |
 | `get_timeline_keys`, `remove_timeline_keys`, `sample_timeline_parameters` | Read, delete, or sample native CAN3 parameter curves. |
@@ -290,7 +291,7 @@ Supported editor builds, identified by the SHA-256 of `Live2D_Cubism.jar`, which
 | 5.3.04 | `c9bb3e9960bf49908a531b7010421c393a8dd5f9376745eb6fdb273f41a1cf5d` |
 | 5.3.05 | `8017d699d5fb77c5c6716bbb91c5c1d6945407416ca486ea6cf5f0a07056834b` |
 
-An editor warns before it opens a file saved by a newer build, also when `open_project` opens it, and opens the file only after the warning is confirmed in its window.
+An editor warns before it opens a file saved by a newer build, also when `open_project` opens it, and opens the file only after the warning is confirmed in its window. To hand a `.cmo3` to someone with an older build, write a copy with `set_file_version`: that build opens the copy without the warning. The call fails if the build cannot read something in the file, and `ignored_by_target` lists the settings that build skips and drops when it saves. `.can3` files are not supported.
 
 Tested on:
 

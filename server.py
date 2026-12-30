@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 # SPDX-License-Identifier: MIT AND Apache-2.0
 # Modified by Tianyu (Sky) Lu in 2026: add the runtime model comparison tool, the export and deformer opacity options,
-# and the window redraw tool
+# the window redraw tool, and the tool that records another editor version in a copy of a model file
 """MCP for the in-process adapter for verified Cubism 5.3 builds."""
 from __future__ import annotations
 import asyncio
@@ -17,10 +17,12 @@ from bridge.connect import connect_editor
 from bridge.dispatch import RequestChannel
 from bridge.moc3 import compare as compare_models
 from bridge.preview import CanvasPreview
+from bridge.project_file import set_file_version
 from bridge.settings import workspace
 
 Int32 = Annotated[int, Field(strict=True, ge=-(2**31), le=2**31 - 1)]
 RuntimeFormat = Literal['5.0', '5.3']
+EditorVersion = Literal['5.3.03', '5.3.04', '5.3.05']
 
 preview_client = None
 editor_requests = None
@@ -1017,6 +1019,25 @@ async def cubism_native_compare_runtime_models(old_model: str, new_model: str,
     old = workspace_file(old_model, ('.model3.json', '.moc3'))
     new = workspace_file(new_model, ('.model3.json', '.moc3'))
     return await asyncio.to_thread(compare_models, old, new, compare_textures)
+
+
+@mcp.tool()
+async def cubism_native_set_file_version(source: str, destination: str, editor_version: EditorVersion) -> dict[str, Any]:
+    """Write a copy of a saved .cmo3 that an older (or newer) editor opens as its own, without the editor.
+
+    It changes the recorded editor version only, not the content. An editor warns before it opens a file saved by a
+    newer build; the copy records editor_version instead. The call fails, naming the reason, when that build cannot
+    read something in the file. ignored_by_target lists the settings that build skips, and loses when it saves the
+    file. source and destination are workspace paths; destination must be new. The copy is read back and compared
+    with the source before it gets its name. Animation files (.can3) are not supported.
+    """
+    old = workspace_file(source, ('.cmo3',))
+    new = (workspace() / destination).resolve()
+    if not new.is_relative_to(workspace().resolve()):
+        raise ValueError(f'Path is outside the workspace: {destination}')
+    if not new.name.endswith('.cmo3') or not new.parent.is_dir():
+        raise ValueError(f'Expected a new .cmo3 file in an existing folder: {destination}')
+    return await asyncio.to_thread(set_file_version, old, new, editor_version)
 
 
 @mcp.tool()

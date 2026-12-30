@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP は、Windows、macOS、Linux（Wine 経由）で Live2D Cubism Editor 5.3.03、5.3.04、5.3.05 を操作する MCP stdio サーバーです。96 個のツールが、起動中のエディタのプロセス内でモデリング、アニメーション、物理演算、レンダリング、書き出しの各機能を呼び出します。書き出したランタイムモデルの比較は、エディタなしで行えます。キャンバスのプレビューには Cubism 公式のローカル WebSocket API を使用します。
+Live2D Cubism 5.3 MCP は、Windows、macOS、Linux（Wine 経由）で Live2D Cubism Editor 5.3.03、5.3.04、5.3.05 を操作する MCP stdio サーバーです。97 個のツールが、起動中のエディタのプロセス内でモデリング、アニメーション、物理演算、レンダリング、書き出しの各機能を呼び出します。書き出したランタイムモデルの比較と、モデルファイルのコピーに記録されるエディタバージョンの変更は、エディタなしで行えます。キャンバスのプレビューには Cubism 公式のローカル WebSocket API を使用します。
 
 このプロジェクトは、[@OranImp](https://github.com/OranImp) による [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) のフォークで、主にメンテナー個人が macOS で使うために保守しています。最も多くテストしているプラットフォームも macOS です。
 
@@ -216,6 +216,7 @@ Windows では、`launcher.py setup` がエディタを検出し（起動中の�
 | `edit_canvas_info` | キャンバスの寸法、ピクセル原点、PPU を取得・変更します。すべて省略すると取得のみ行います。寸法を変えても画像のピクセル座標は保持されます。 |
 | `export_physics3`、`export_runtime_model`、`export_motion3` | 物理演算ファイル、SDK 用モデルとテクスチャ、単一トラックのモーションを書き出します。 |
 | `compare_runtime_models` | 書き出した 2 つのランタイムモデルを、エディタを使わずにオブジェクト単位で比較します。 |
+| `set_file_version` | 記録されたエディタバージョンを 5.3.03、5.3.04、5.3.05 のいずれかに変えた `.cmo3` のコピーを、エディタを使わずに書き出します。それ以外の内容は変わりません。 |
 | `render_pose_set`、`job_status` | 名前付きポーズをまとめて描画し、レンダリング、メッシュ自動生成、PSD、SDK 書き出しのジョブ状態を確認します。 |
 | `inspect_model_dependencies`、`edit_batch` | モデルの依存関係を調べ、複数の編集を事前検証して、1 回で取り消せる単位で適用します。 |
 | `get_timeline_keys`、`remove_timeline_keys`、`sample_timeline_parameters` | CAN3 のパラメータカーブのキーを取得・削除するか、フレームごとの値を取得します。 |
@@ -290,7 +291,7 @@ Windows ではインタープリターが `.\.venv\Scripts\python.exe` になり
 | 5.3.04 | `c9bb3e9960bf49908a531b7010421c393a8dd5f9376745eb6fdb273f41a1cf5d` |
 | 5.3.05 | `8017d699d5fb77c5c6716bbb91c5c1d6945407416ca486ea6cf5f0a07056834b` |
 
-より新しいビルドで保存したファイルを開くと、エディタは警告を表示します。`open_project` で開く場合も同じで、エディタのウィンドウで確認してからファイルが開きます。
+より新しいビルドで保存したファイルを開くと、エディタは警告を表示します。`open_project` で開く場合も同じで、エディタのウィンドウで確認してからファイルが開きます。古いビルドを使う人に `.cmo3` を渡すときは、`set_file_version` でコピーを作成してください。そのビルドは警告なしでコピーを開きます。そのビルドで読めない内容がファイルにあると、呼び出しは失敗します。読み飛ばされ、保存し直すと失われる設定は `ignored_by_target` に示されます。`.can3` ファイルには対応していません。
 
 テスト環境：
 

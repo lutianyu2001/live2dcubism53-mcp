@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP 是一个 MCP stdio 服务器，用来在 Windows、macOS 和 Linux（通过 Wine）上操作 Live2D Cubism Editor 5.3.03、5.3.04 和 5.3.05。它的 96 个工具在正在运行的编辑器进程内部调用建模、动画、物理、渲染和导出功能，还能不经过编辑器比较导出的运行时模型。画布预览使用 Cubism 官方的本机 WebSocket API。
+Live2D Cubism 5.3 MCP 是一个 MCP stdio 服务器，用来在 Windows、macOS 和 Linux（通过 Wine）上操作 Live2D Cubism Editor 5.3.03、5.3.04 和 5.3.05。它的 97 个工具在正在运行的编辑器进程内部调用建模、动画、物理、渲染和导出功能，还能不经过编辑器比较导出的运行时模型，或者给模型文件的副本改记编辑器版本。画布预览使用 Cubism 官方的本机 WebSocket API。
 
 本项目 fork 自 [@OranImp](https://github.com/OranImp) 的 [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp)，主要供维护者个人在 macOS 上使用，测试最多的平台也是 macOS。
 
@@ -216,6 +216,7 @@ CUBISM53_EDITOR_HOME=<EDITOR_HOME> CUBISM53_WORKSPACE=<MODEL_DIR> .venv/bin/pyth
 | `edit_canvas_info` | 查询或设置画布尺寸、像素原点和 PPU，都不填时只查询。调整尺寸时保留图形的像素坐标 |
 | `export_physics3`、`export_runtime_model`、`export_motion3` | 导出物理文件、SDK 模型及纹理、单轨动作 |
 | `compare_runtime_models` | 不经过编辑器，逐个对象比较两份导出的运行时模型 |
+| `set_file_version` | 不经过编辑器，写出一份 `.cmo3` 的副本，把其中记录的编辑器版本改为 5.3.03、5.3.04 或 5.3.05，其他内容不变 |
 | `render_pose_set`、`job_status` | 批量渲染命名姿态，查询批量渲染、原生布网、PSD 和 SDK 导出任务 |
 | `inspect_model_dependencies`、`edit_batch` | 反查模型依赖，预检并以一次原生撤销应用一组编辑 |
 | `get_timeline_keys`、`remove_timeline_keys`、`sample_timeline_parameters` | 读回、删除和采样原生 CAN3 参数曲线 |
@@ -290,7 +291,7 @@ Windows 上解释器是 `.\.venv\Scripts\python.exe`。测试使用本机临时�
 | 5.3.04 | `c9bb3e9960bf49908a531b7010421c393a8dd5f9376745eb6fdb273f41a1cf5d` |
 | 5.3.05 | `8017d699d5fb77c5c6716bbb91c5c1d6945407416ca486ea6cf5f0a07056834b` |
 
-打开由更新的构建保存的文件时，编辑器会先弹出警告，用 `open_project` 打开时也一样。在编辑器窗口里确认之后，文件才会打开。
+打开由更新的构建保存的文件时，编辑器会先弹出警告，用 `open_project` 打开时也一样。在编辑器窗口里确认之后，文件才会打开。要把 `.cmo3` 交给使用较旧构建的人，可以用 `set_file_version` 写一份副本，那个构建打开副本时不会警告。如果文件里有那个构建读不了的内容，调用会失败。那个构建会跳过、再保存时会丢掉的设置列在 `ignored_by_target` 里。不支持 `.can3` 文件。
 
 测试环境：
 
