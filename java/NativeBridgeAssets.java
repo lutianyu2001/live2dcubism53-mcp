@@ -8,7 +8,6 @@ import com.live2d.cubism.CEAppCtrl;
 import com.live2d.cubism.doc.model.CModelSource;
 import com.live2d.cubism.doc.model.exporter.CModelExportSettingDialogData;
 import com.live2d.cubism.doc.model.exporter.CModelJsonFormat;
-import com.live2d.cubism.doc.model.exporter.dD;
 import com.live2d.cubism.doc.model.extension.textureInput.CTextureInput_TextureAtlasRegion;
 import com.live2d.cubism.doc.model.extension.textureInput.CTextureInput_ModelImage;
 import com.live2d.cubism.doc.model.drawable.artMesh.CArtMeshSource;
@@ -975,6 +974,8 @@ final class NativeBridgeAssets {
             "export_hidden_meshes", options.getExportInvisibleArtMesh(), "pixels_per_unit", options.getPixelsPerUnit(),
             "origin_x", options.getNormalOriginX(), "origin_y", options.getNormalOriginY(),
             "texture_scale", options.getExportTextureScale());
+        var meshNames = exportMeshNames(options);
+        if (meshNames != null) settings.put("export_mesh_names", meshNames);
         long[] clock = {System.nanoTime()};
         java.util.function.Consumer<String> lap = step -> {
             long now = System.nanoTime();
@@ -1005,12 +1006,18 @@ final class NativeBridgeAssets {
             var standardField = exportVariant.getDeclaredField("a");
             standardField.setAccessible(true);
             var standard = standardField.get(null);
-            var packageFiles = companion.getClass().getDeclaredMethod("a", String.class, CModelSource.class, dD.class,
-                CModelJsonFormat.class, int.class, boolean.class, boolean.class, boolean.class, boolean.class,
-                boolean.class, boolean.class, boolean.class, exportVariant);
+            var types = new ArrayList<Class<?>>(List.of(String.class, CModelSource.class,
+                com.live2d.cubism.doc.model.exporter.dD.class, CModelJsonFormat.class, int.class));
+            var values = new ArrayList<Object>(Arrays.asList(name, source, result, options.getVersion().b(), options.getExportTextureScale()));
+            var flags = new ArrayList<>(List.of(assets.physics == null, true, false, true, true));
+            if (meshNames != null) flags.add(meshNames);
+            flags.addAll(List.of(false, true));
+            for (var flag : flags) { types.add(boolean.class); values.add(flag); }
+            types.add(exportVariant);
+            values.add(standard);
+            var packageFiles = companion.getClass().getDeclaredMethod("a", types.toArray(Class<?>[]::new));
             packageFiles.setAccessible(true);
-            var files = (List<?>) packageFiles.invoke(companion, name, source, result, options.getVersion().b(),
-                options.getExportTextureScale(), assets.physics == null, true, false, true, true, false, true, standard);
+            var files = (List<?>) packageFiles.invoke(companion, values.toArray());
             lap.accept("package");
             return new RuntimeExport(name, check.format, check.warnings, assets, List.copyOf(files), settings, timing);
         } finally {
@@ -1019,6 +1026,12 @@ final class NativeBridgeAssets {
             NativeBridgeGl.discard(source, exportSource, NativeBridgeGl.modelOf(exported));
             NativeBridgeGl.deleteBuffersSince(buffersBefore, source.getModelInstances());
         }
+    }
+
+    // The setting that lists the ArtMeshes in the .cdi3.json, or null in a build without it (before 5.3.05).
+    private static Boolean exportMeshNames(CModelExportSettingDialogData options) throws Exception {
+        try { return (Boolean) options.getClass().getMethod("getExportArtMeshNameOnDisplayInfo").invoke(options); }
+        catch (NoSuchMethodException error) { return null; }
     }
 
     static Object writeRuntime(RuntimeExport export, Path workspace, Path destination, long deadline) throws Exception {

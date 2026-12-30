@@ -611,7 +611,7 @@ public final class NativeBridge {
                 if (!settings.getSources().isEmpty() && !Boolean.TRUE.equals(request.get("replace")))
                     throw new IllegalArgumentException("Existing physics groups: explicit replace required");
                 var input = (com.live2d.cubism.doc.gameData.importer.CPhysicsJsonLoader.PhysicsJson) staged;
-                if (input.getVersion()!=3 || input.getMeta()==null || input.getPhysicsSettings()==null)
+                if (!Integer.valueOf(3).equals(input.getVersion()) || input.getMeta()==null || input.getPhysicsSettings()==null)
                     throw new IllegalArgumentException("Physics version 3, Meta and PhysicsSettings required");
                 // Same importer as the file command, without its modal error dialog.
                 var loader=new com.live2d.cubism.doc.gameData.importer.CPhysicsJsonLoader();

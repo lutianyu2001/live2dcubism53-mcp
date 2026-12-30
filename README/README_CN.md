@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP 是一个 MCP stdio 服务器，用来在 Windows、macOS 和 Linux（通过 Wine）上操作 Live2D Cubism Editor 5.3.03 和 5.3.04。它的 96 个工具在正在运行的编辑器进程内部调用建模、动画、物理、渲染和导出功能，还能不经过编辑器比较导出的运行时模型。画布预览使用 Cubism 官方的本机 WebSocket API。
+Live2D Cubism 5.3 MCP 是一个 MCP stdio 服务器，用来在 Windows、macOS 和 Linux（通过 Wine）上操作 Live2D Cubism Editor 5.3.03、5.3.04 和 5.3.05。它的 96 个工具在正在运行的编辑器进程内部调用建模、动画、物理、渲染和导出功能，还能不经过编辑器比较导出的运行时模型。画布预览使用 Cubism 官方的本机 WebSocket API。
 
 本项目 fork 自 [@OranImp](https://github.com/OranImp) 的 [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp)，主要供维护者个人在 macOS 上使用，测试最多的平台也是 macOS。
 
@@ -35,7 +35,7 @@ Live2D Cubism 5.3 MCP 是一个 MCP stdio 服务器，用来在 Windows、macOS 
 
 ## 前置要求
 
-- Live2D Cubism Editor 5.3.03 或 5.3.04，需另行安装
+- Live2D Cubism Editor 5.3.03、5.3.04 或 5.3.05，需另行安装（macOS 27 上要用 5.3.05）
 - Python ≥3.11
 - JDK ≥17（适配器按 Java 17 编译）
 - 仅 Linux：Wine，并在 Wine prefix 里安装 Windows 版编辑器
@@ -84,7 +84,6 @@ Python 包（从 `requirements.txt` 安装）：
 
 3. 各平台另外要做的：
 
-   - **macOS**：macOS 版编辑器的 `Live2D_Cubism.jar` 校验和与 Windows 版不同，所以要在服务器的环境变量里写明它的构建：`"CUBISM53_EDITOR_BUILD": "5.3.03"`（或 `"5.3.04"`）。
    - **Linux**：编辑器必须带着适配器启动，见 [Linux（Wine）](#linuxwine)。
    - **Windows**：`launcher.py setup` 可以为几种客户端生成现成的条目，见 [Windows 配置程序](#windows-配置程序)。
 
@@ -92,11 +91,11 @@ Python 包（从 `requirements.txt` 安装）：
 
 ### Windows 便携包
 
-便携包是一个 ZIP，里面有 CPython、MCP 依赖、两个编辑器构建各自的预编译适配器，以及带 Attach 模块的 Java 运行时，安装和启动都可以离线完成。它在 Windows x64 上构建，用到官方 CPython 3.13.17 Windows x64 嵌入式 ZIP、Eclipse Temurin JDK 17.0.19+10、两个受支持的编辑器安装目录，以及 `portable/wheels-win-x64.txt` 里锁定的 wheel：
+便携包是一个 ZIP，里面有 CPython、MCP 依赖、每个受支持的编辑器构建的预编译适配器，以及带 Attach 模块的 Java 运行时，安装和启动都可以离线完成。它在 Windows x64 上构建，用到官方 CPython 3.13.17 Windows x64 嵌入式 ZIP、Eclipse Temurin JDK 17.0.19+10、每个受支持的编辑器构建的安装目录，以及 `portable/wheels-win-x64.txt` 里锁定的 wheel：
 
 ```powershell
 python -m pip download --require-hashes --no-deps --only-binary=:all: --platform win_amd64 --implementation cp --python-version 3.13 --abi cp313 -r portable/wheels-win-x64.txt -d wheelhouse
-python portable/build.py --python-zip <PYTHON_EMBED_ZIP> --wheelhouse wheelhouse --editor-home <EDITOR_HOME_5_3_03> --editor-home <EDITOR_HOME_5_3_04> --output dist/Cubism53-Native-MCP-win-x64.zip
+python portable/build.py --python-zip <PYTHON_EMBED_ZIP> --wheelhouse wheelhouse --editor-home <EDITOR_HOME_5_3_03> --editor-home <EDITOR_HOME_5_3_04> --editor-home <EDITOR_HOME_5_3_05> --output dist/Cubism53-Native-MCP-win-x64.zip
 ```
 
 构建写出 ZIP 和它的 SHA-256 文件。包里带的运行时及其许可列在 [`portable/THIRD_PARTY.md`](../portable/THIRD_PARTY.md) 里，这个文件也放在便携包的根目录。使用便携包时，把它解压到准备长期保留的目录并运行 `Setup.cmd`，它的选项和 [Windows 配置程序](#windows-配置程序) 一节的 `launcher.py setup` 相同。
@@ -112,7 +111,7 @@ python portable/build.py --python-zip <PYTHON_EMBED_ZIP> --wheelhouse wheelhouse
 | 环境变量 | 用途 |
 | --- | --- |
 | `CUBISM53_EDITOR_HOME` | Cubism Editor 的安装目录。 |
-| `CUBISM53_EDITOR_BUILD` | 编辑器 JAR 的校验和不在表里时，写明它的类属于哪个构建（`5.3.03` 或 `5.3.04`）。macOS 上需要设置。 |
+| `CUBISM53_EDITOR_BUILD` | 编辑器 JAR 的校验和不在[兼容性](#兼容性)的表里时，写明它的类属于哪个受支持的构建（例如 `5.3.05`）。校验和在表里时不用设置。 |
 | `CUBISM53_JDK_HOME` | 编译和挂接适配器的 JDK。没有设置时依次查 `JAVA_HOME` 和 `PATH`。 |
 | `CUBISM53_WORKSPACE` | 文件操作的根目录，默认是本仓库。 |
 | `CUBISM53_BRIDGE_STATE` | 存放桥接状态和令牌的目录。默认按代码目录分配在 `Cubism53MCP/source-state` 下，它位于 `%LOCALAPPDATA%`（Windows）、`~/Library/Application Support`（macOS）或 `$XDG_STATE_HOME`（Linux，默认 `~/.local/state`）里。 |
@@ -162,7 +161,7 @@ CUBISM53_EDITOR_HOME=<EDITOR_HOME> CUBISM53_WORKSPACE=<MODEL_DIR> .venv/bin/pyth
 
 ### 故障排查
 
-- `Unsupported Cubism editor JAR`：编辑器 JAR 的校验和不在表里。让 `CUBISM53_EDITOR_HOME` 指向受支持的安装目录；JAR 的类确实属于某个构建时（macOS），设置 `CUBISM53_EDITOR_BUILD`。
+- `Unsupported Cubism editor JAR`：编辑器 JAR 的校验和不在表里。让 `CUBISM53_EDITOR_HOME` 指向受支持的安装目录；JAR 的类确实属于某个受支持的构建时，设置 `CUBISM53_EDITOR_BUILD`。
 - `Expected one running Cubism`：没有找到匹配的编辑器进程，或找到了多个。启动编辑器，或设置 `CUBISM53_EDITOR_PID`。
 - `No bridge in a running editor`（Linux）：编辑器启动时没有带适配器。用 `python -m bridge.wine` 启动它。
 - 端口被占用：给每个同时运行的配置分配各自的 `CUBISM53_BRIDGE_PORT`。
@@ -242,13 +241,13 @@ CUBISM53_EDITOR_HOME=<EDITOR_HOME> CUBISM53_WORKSPACE=<MODEL_DIR> .venv/bin/pyth
 - 编辑操作按文档 UID 执行。另存和导出要求工作区内的新路径。原生撤销也会纳入编辑器里的手工操作。
 - 批量渲染和运行包组装需要 `request_id`。`reimport_psd`、`export_runtime_model` 使用 `execution=job` 时遵守同样约定。用 `job_status` 查询。桥接会话保留最近 256 条已完成作业，最长 24 小时。保留期内，相同请求 ID 和参数复用原作业。最近 4,096 条过期标记最多保留 7 天。记录过期后，先检查文档或产物，再为确实需要重新执行的作业生成新 ID。
 - 作业状态查询使用独立通道。普通请求满载时会返回可重试的忙碌错误。同步编辑超时后，若响应表明操作已开始，请先读回文档或检查输出再决定是否重试。
-- `export_runtime_model` 和 `export_runtime_package` 按模型里保存的编辑器导出对话框设置导出（隐藏的部件和 ArtMesh、纹理缩放、每单位像素数、原点）；模型没有保存设置时用对话框的默认值。`export_hidden_parts` 和 `export_hidden_meshes` 覆盖含义相同的两个选项，结果里列出实际采用的设置和各阶段耗时。导出时编辑器要合成每一页图集，期间窗口没有响应，图集页大的模型请用 `execution=job` 导出。
+- `export_runtime_model` 和 `export_runtime_package` 按模型里保存的编辑器导出对话框设置导出（隐藏的部件和 ArtMesh、纹理缩放、每单位像素数、原点，5.3.05 还有 `.cdi3.json` 是否列出 ArtMesh）；模型没有保存设置时用对话框的默认值。`export_hidden_parts` 和 `export_hidden_meshes` 覆盖含义相同的两个选项，结果里列出实际采用的设置和各阶段耗时。导出时编辑器要合成每一页图集，期间窗口没有响应，图集页大的模型请用 `execution=job` 导出。
 - 导出会让编辑器的 JVM 把堆扩大几个 GB，按 JVM 的默认设置，导出结束后这部分堆不会还给系统。适配器加载时把 JVM 的 `MinHeapFreeRatio` 调低到 10、`MaxHeapFreeRatio` 调低到 30（已经更低的比例保持不变），每次运行时导出结束后间隔两秒做两次垃圾回收，把导出占用的堆还给系统。这两个比例在编辑器退出前一直有效。
 - 图集冲突按像素判定。一个材质的可见像素（alpha 在 255 中不低于 8）落进采样另一个材质的三角形里，算两者重叠；材质的可见像素或被采样的像素超出页面，算越界。每个冲突都报告像素数和范围。运行时导出的预检遇到冲突会拦截；`edit_texture_atlas` 的 `place` 和 `resize_page` 支持 `preflight=true`，在应用前报告冲突。只被隐藏的 ArtMesh 采样的材质不需要图集位置。
-- `compare_runtime_models` 接受工作区内的两个 `.model3.json`（或 `.moc3`）文件，按 ID 匹配对象：画布、参数、部件、变形器、ArtMesh 和 Glue，比较层级、键、关键形形状、不透明度、绘制顺序、颜色、遮罩和三角形。绑定在相同参数上但键不同的对象列在 `keys_changed` 下，并说明共有的键上关键形是否一致。`compare_textures=true` 时还比较每个 ArtMesh 三角形内的图集像素，材质在图集上移动过也能对应。`identical_except_changed_keys` 给出总的结论。同样的比较可以在命令行运行：`python -m bridge.moc3 <OLD_MODEL3_JSON> <NEW_MODEL3_JSON> [--no-textures]`。
+- `compare_runtime_models` 接受工作区内的两个 `.model3.json`（或 `.moc3`）文件，按 ID 匹配对象：画布、参数、部件、变形器、ArtMesh 和 Glue，比较层级、键、关键形形状、不透明度、绘制顺序、颜色、遮罩和三角形。绑定在相同参数上但键不同的对象列在 `keys_changed` 下，并说明共有的键上关键形是否一致。`compare_textures=true` 时还比较每个 ArtMesh 三角形内的图集像素，材质在图集上移动过也能对应。只在一份里有的空部件列在 `empty_only_in_old` 和 `empty_only_in_new` 下，不算差别，因为各版编辑器导出的空部件不一样。`identical_except_changed_keys` 给出总的结论。同样的比较可以在命令行运行：`python -m bridge.moc3 <OLD_MODEL3_JSON> <NEW_MODEL3_JSON> [--no-textures]`。
 - PSD 重导入先用 `plan_psd_reimport` 检查冲突。缺失层保留原对象。图层重新出现且可唯一匹配同一来源的历史层时，会更新原材质。发生冲突时，把候选的 `key` 填入 `layer_map` 并重新预检。历史候选键形如 `来源GUID:图层键`。需要明确创建新层时，映射值可用 `new`。
 - `edit_batch` 先用 `mode=plan` 获取凭据，再提交同一组编辑与 `plan_id`。部件移动按顺序预检，计划在相关文档状态改变后失效。
-- 5.3.03 的原生 SDK 导出会移除 ArtPath。`export_runtime_package` 会拦截使用可见 ArtPath 或将其用于裁剪的模型。`export_runtime_model` 会返回有关丢失的警告。
+- 原生 SDK 导出会移除 ArtPath。`export_runtime_package` 会拦截使用可见 ArtPath 或将其用于裁剪的模型。`export_runtime_model` 会返回有关丢失的警告。
 - `preflight_runtime_export`、`export_runtime_model` 和 `export_runtime_package` 可以指定 `target_version="5.0"` 或 `"5.3"`，默认是 5.3。导出后会核对写出的 MOC3 的实际版本，并以 `moc_version` 返回。目标为 5.0 时，使用部件离屏渲染或正常、加算、乘算以外混合模式的模型会被拒绝。
 - `simulate_physics(execution="job", compact=true)` 和 `job_status(compact=true)` 只返回状态和帧数，逐帧内容用 `job_status` 分页读取。`batch_edit_timeline` 和 `remove_timeline_keys` 指定 `compact=true` 时，只返回实际写入或删除的关键帧。
 - 姿态比较会用清单里记录的 SHA-256 核对基线 PNG，核对结果见 `baseline_sha256_verified`。
@@ -269,19 +268,35 @@ CUBISM53_EDITOR_HOME=<EDITOR_HOME> CUBISM53_WORKSPACE=<MODEL_DIR> .venv/bin/pyth
 
 Windows 上解释器是 `.\.venv\Scripts\python.exe`。测试使用本机临时端口，验证 stdio 工具发现、结构化错误和官方预览协议的重新注册，并为比较功能生成合成的 MOC3 文件。
 
-实机冒烟测试：启动一个独立的空白编辑器会话，设置 `CUBISM53_EDITOR_PID`、`CUBISM53_WORKSPACE`、`CUBISM53_BRIDGE_STATE` 和专用的 `CUBISM53_BRIDGE_PORT`，再用同一个解释器运行 `tests/native_smoke.py`。它只使用生成的临时图像和模型。两个 Windows 构建的回归记录（便携包配置、批量编辑、PSD 重导入、Glue 查找性能）在 [`VALIDATION.md`](../VALIDATION.md) 里。
+实机冒烟测试：启动一个独立的空白编辑器会话，设置 `CUBISM53_EDITOR_PID`、`CUBISM53_WORKSPACE`、`CUBISM53_BRIDGE_STATE` 和专用的 `CUBISM53_BRIDGE_PORT`，再用同一个解释器运行 `tests/native_smoke.py`。它只使用生成的临时图像和模型。5.3.03 和 5.3.04 在 Windows 上的回归记录（便携包配置、批量编辑、PSD 重导入、Glue 查找性能）在 [`VALIDATION.md`](../VALIDATION.md) 里。
+
+另有两项检查：
+
+```bash
+.venv/bin/python tests/live_model_check.py --model <CMO3> --baseline <MODEL3_JSON>
+.venv/bin/python tests/symbol_check.py <SUPPORTED_LIB_DIR> <OTHER_LIB_DIR>
+```
+
+- `live_model_check.py` 在一个已经启动、没有打开文档的编辑器里运行。它打开模型的副本，做几处编辑并逐一撤销，另存为新文件，再导出，并把导出结果和 `<MODEL3_JSON>` 比较；`<MODEL3_JSON>` 是同一个文件用另一个编辑器构建导出的结果。两个路径都可以在工作区之外，结果写入 `CUBISM53_WORKSPACE` 里新建的文件夹。
+- `symbol_check.py` 不启动编辑器，列出适配器用到的编辑器类在两个构建之间有哪些改了名或改了内容。两个参数都是 `Live2D_Cubism.jar` 所在的文件夹。
 
 ## 兼容性
 
-受支持的编辑器构建，按 Windows 版 `Live2D_Cubism.jar` 的 SHA-256 识别：
+受支持的编辑器构建，按 `Live2D_Cubism.jar` 的 SHA-256 识别，Windows 版和 macOS 版（Apple 芯片）的校验和相同：
 
 | 构建 | `Live2D_Cubism.jar` SHA-256 |
 | --- | --- |
 | 5.3.03 | `bd0a23b9f21a56271d31e6f7f5aed0202661c4fe12444469d093bcdeb4cbf166` |
 | 5.3.04 | `c9bb3e9960bf49908a531b7010421c393a8dd5f9376745eb6fdb273f41a1cf5d` |
+| 5.3.05 | `8017d699d5fb77c5c6716bbb91c5c1d6945407416ca486ea6cf5f0a07056834b` |
+
+打开由更新的构建保存的文件时，编辑器会先弹出警告，用 `open_project` 打开时也一样。在编辑器窗口里确认之后，文件才会打开。
 
 测试环境：
 
+- macOS 27.2.1（Apple M5 Max）
+  - Live2D Cubism Editor 5.3.05 macOS 版
+  - OpenJDK 25.0.5.1、Python 3.13.18、`mcp` 1.30.0
 - macOS 15.7.9（Apple M4）
   - Live2D Cubism Editor 5.3.03 macOS 版，设置 `CUBISM53_EDITOR_BUILD=5.3.03`
   - OpenJDK 25.0.5.1、Python 3.13.18、`mcp` 1.30.0

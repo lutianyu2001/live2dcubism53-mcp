@@ -19,19 +19,30 @@ class EditorBuild:
     sha256: str
     evaluation_options: str
     mesh_editor: str
+    model_exporter: str
+    export_result: str
 
     def adapt_source(self, name: str, text: str) -> str:
-        if name != 'NativeBridge.java':
-            return text
-        return text.replace('com.live2d.cubism.doc.model.ax', self.evaluation_options).replace(
-            'com.live2d.cubism.view.context.action.action_meshEditor.p.', self.mesh_editor + '.')
+        # The sources name the classes of 5.3.03.
+        if name == 'NativeBridge.java':
+            return text.replace('com.live2d.cubism.doc.model.ax', self.evaluation_options).replace(
+                'com.live2d.cubism.view.context.action.action_meshEditor.p.', self.mesh_editor + '.')
+        if name == 'NativeBridgeAssets.java':
+            return text.replace('com.live2d.cubism.doc.model.exporter.w(', self.model_exporter + '(').replace(
+                'com.live2d.cubism.doc.model.exporter.dD.class', self.export_result + '.class')
+        return text
 
 
 BUILDS = (
     EditorBuild('5.3.03', 'bd0a23b9f21a56271d31e6f7f5aed0202661c4fe12444469d093bcdeb4cbf166',
-                'com.live2d.cubism.doc.model.ax', 'com.live2d.cubism.view.context.action.action_meshEditor.p'),
+                'com.live2d.cubism.doc.model.ax', 'com.live2d.cubism.view.context.action.action_meshEditor.p',
+                'com.live2d.cubism.doc.model.exporter.w', 'com.live2d.cubism.doc.model.exporter.dD'),
     EditorBuild('5.3.04', 'c9bb3e9960bf49908a531b7010421c393a8dd5f9376745eb6fdb273f41a1cf5d',
-                'com.live2d.cubism.doc.model.az', 'com.live2d.cubism.view.context.action.action_meshEditor.r'),
+                'com.live2d.cubism.doc.model.az', 'com.live2d.cubism.view.context.action.action_meshEditor.r',
+                'com.live2d.cubism.doc.model.exporter.w', 'com.live2d.cubism.doc.model.exporter.dD'),
+    EditorBuild('5.3.05', '8017d699d5fb77c5c6716bbb91c5c1d6945407416ca486ea6cf5f0a07056834b',
+                'com.live2d.cubism.doc.model.az', 'com.live2d.cubism.view.context.action.action_meshEditor.r',
+                'com.live2d.cubism.doc.model.exporter.x', 'com.live2d.cubism.doc.model.exporter.dE'),
 )
 BY_HASH = {build.sha256: build for build in BUILDS}
 SUPPORTED_VERSIONS = ', '.join(build.version for build in BUILDS)

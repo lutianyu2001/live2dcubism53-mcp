@@ -5,11 +5,12 @@
 import json
 import os
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from bridge.build import PROTOCOL_VERSION
+from bridge.build import PROTOCOL_VERSION, adapter_sources
 from bridge.connect import bridge_identity, portable_runtime
 from bridge.editor_versions import BUILDS, file_digest, verify_editor
 from bridge.settings import executable
@@ -29,6 +30,18 @@ class EditorVersionsTest(unittest.TestCase):
         with patch('bridge.editor_versions.file_digest', return_value='0' * 64):
             with self.assertRaisesRegex(RuntimeError, 'Unsupported Cubism editor JAR'):
                 verify_editor(Path('editor'))
+
+    def test_adapter_sources_name_the_classes_of_each_build(self):
+        symbols = ('evaluation_options', 'mesh_editor', 'model_exporter', 'export_result')
+        for build in BUILDS:
+            text = '\n'.join(adapter_sources(build)[0].values())
+            for symbol in symbols:
+                with self.subTest(build=build.version, symbol=symbol):
+                    name = getattr(build, symbol)
+                    found = set(re.findall(re.escape(name.rpartition('.')[0]) + r'\.\w+', text))
+                    self.assertIn(name, found)
+                    others = {getattr(other, symbol) for other in BUILDS} - {getattr(build, item) for item in symbols}
+                    self.assertFalse(found & others)
 
     def test_unlisted_jar_is_accepted_only_as_a_declared_build(self):
         with patch('bridge.editor_versions.file_digest', return_value='0' * 64):

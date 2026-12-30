@@ -1010,8 +1010,9 @@ async def cubism_native_compare_runtime_models(old_model: str, new_model: str,
     canvas, parameters, parts, deformers, ArtMeshes (hierarchy, keys, keyform shapes, opacities, draw orders,
     colors, masks, triangles) and glues. Objects keyed on the same parameters with other keys are listed under
     keys_changed, with whether their keyforms at the shared keys are identical. compare_textures also compares
-    the atlas pixels inside each ArtMesh's triangles, following materials that moved on the atlas.
-    identical_except_changed_keys sums it up.
+    the atlas pixels inside each ArtMesh's triangles, following materials that moved on the atlas. Parts that
+    hold nothing and are in one model only are listed under empty_only_in_old and empty_only_in_new, and count
+    as no difference, since editor builds differ in which empty parts they export. identical_except_changed_keys sums it up.
     """
     old = workspace_file(old_model, ('.model3.json', '.moc3'))
     new = workspace_file(new_model, ('.model3.json', '.moc3'))

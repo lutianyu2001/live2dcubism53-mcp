@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03 and 5.3.04 on Windows, macOS, and Linux (through Wine). Its 96 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models without the editor. Canvas preview goes through Cubism's official local WebSocket API.
+Live2D Cubism 5.3 MCP is an MCP stdio server for operating Live2D Cubism Editor 5.3.03, 5.3.04, and 5.3.05 on Windows, macOS, and Linux (through Wine). Its 96 tools call the modeling, animation, physics, rendering, and export functions of the running editor from inside the editor's own process, and compare exported runtime models without the editor. Canvas preview goes through Cubism's official local WebSocket API.
 
 This project is a fork of [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) by [@OranImp](https://github.com/OranImp), maintained mainly for the maintainer's personal use on macOS. macOS is the platform it is tested on most.
 
@@ -35,7 +35,7 @@ This project is a fork of [cubism53-native-mcp](https://github.com/OranImp/cubis
 
 ## Prerequisites
 
-- Live2D Cubism Editor 5.3.03 or 5.3.04, installed separately
+- Live2D Cubism Editor 5.3.03, 5.3.04, or 5.3.05, installed separately (macOS 27 needs 5.3.05)
 - Python ≥3.11
 - JDK ≥17 (the adapter is compiled for Java 17)
 - Linux only: Wine, with the Windows build of the editor installed in a Wine prefix
@@ -84,7 +84,6 @@ Python packages (installed from `requirements.txt`):
 
 3. Platform-specific steps:
 
-   - **macOS**: the macOS editor's `Live2D_Cubism.jar` has a checksum of its own, so name its build in the server's environment: `"CUBISM53_EDITOR_BUILD": "5.3.03"` (or `"5.3.04"`).
    - **Linux**: the editor has to be started with the adapter, see [Linux (Wine)](#linux-wine).
    - **Windows**: `launcher.py setup` writes ready-made entries for several clients, see [Windows Setup](#windows-setup).
 
@@ -92,11 +91,11 @@ The adapter is compiled against the installed editor the first time the server c
 
 ### Windows Portable Package
 
-The portable package is a ZIP that carries CPython, the MCP dependencies, prebuilt adapters for both editor builds, and a Java runtime with the Attach module, so that setup and startup work offline. It is built on Windows x64 from the official CPython 3.13.17 Windows x64 embeddable ZIP, Eclipse Temurin JDK 17.0.19+10, both supported editor installations, and the pinned wheels listed in `portable/wheels-win-x64.txt`:
+The portable package is a ZIP that carries CPython, the MCP dependencies, prebuilt adapters for every supported editor build, and a Java runtime with the Attach module, so that setup and startup work offline. It is built on Windows x64 from the official CPython 3.13.17 Windows x64 embeddable ZIP, Eclipse Temurin JDK 17.0.19+10, an installation of every supported editor build, and the pinned wheels listed in `portable/wheels-win-x64.txt`:
 
 ```powershell
 python -m pip download --require-hashes --no-deps --only-binary=:all: --platform win_amd64 --implementation cp --python-version 3.13 --abi cp313 -r portable/wheels-win-x64.txt -d wheelhouse
-python portable/build.py --python-zip <PYTHON_EMBED_ZIP> --wheelhouse wheelhouse --editor-home <EDITOR_HOME_5_3_03> --editor-home <EDITOR_HOME_5_3_04> --output dist/Cubism53-Native-MCP-win-x64.zip
+python portable/build.py --python-zip <PYTHON_EMBED_ZIP> --wheelhouse wheelhouse --editor-home <EDITOR_HOME_5_3_03> --editor-home <EDITOR_HOME_5_3_04> --editor-home <EDITOR_HOME_5_3_05> --output dist/Cubism53-Native-MCP-win-x64.zip
 ```
 
 The build writes the ZIP and its SHA-256 file. The runtimes it bundles and their licenses are listed in [`portable/THIRD_PARTY.md`](portable/THIRD_PARTY.md), which is also placed at the root of the package. To use the package, extract it to a folder you intend to keep and run `Setup.cmd`, which takes the options of `launcher.py setup` described under [Windows Setup](#windows-setup).
@@ -112,7 +111,7 @@ Clients connected to the same editor process share its open documents and its na
 | Environment variable | Purpose |
 | --- | --- |
 | `CUBISM53_EDITOR_HOME` | Cubism Editor installation folder. |
-| `CUBISM53_EDITOR_BUILD` | The editor build (`5.3.03` or `5.3.04`) whose classes an editor JAR with an unlisted checksum has. Needed on macOS. |
+| `CUBISM53_EDITOR_BUILD` | The supported editor build (such as `5.3.05`) whose classes an editor JAR has. Only for a JAR whose checksum is not under [Compatibility](#compatibility). |
 | `CUBISM53_JDK_HOME` | JDK that builds the adapter and attaches it. Falls back to `JAVA_HOME` and `PATH`. |
 | `CUBISM53_WORKSPACE` | Root folder for file operations. Defaults to the repository. |
 | `CUBISM53_BRIDGE_STATE` | Folder for bridge state and tokens. Defaults to a folder of this checkout under `Cubism53MCP/source-state` in `%LOCALAPPDATA%` (Windows), `~/Library/Application Support` (macOS), or `$XDG_STATE_HOME`, by default `~/.local/state` (Linux). |
@@ -162,7 +161,7 @@ The generated files are in the profile's `client-configs` folder:
 
 ### Troubleshooting
 
-- `Unsupported Cubism editor JAR`: the editor JAR's checksum is not one of the listed ones. Point `CUBISM53_EDITOR_HOME` at a supported installation, or set `CUBISM53_EDITOR_BUILD` when the JAR has that build's classes (macOS).
+- `Unsupported Cubism editor JAR`: the editor JAR's checksum is not one of the listed ones. Point `CUBISM53_EDITOR_HOME` at a supported installation, or set `CUBISM53_EDITOR_BUILD` when the JAR has the classes of a supported build.
 - `Expected one running Cubism`: zero or several matching editor processes were found. Start the editor, or set `CUBISM53_EDITOR_PID`.
 - `No bridge in a running editor` (Linux): the editor was started without the adapter. Start it with `python -m bridge.wine`.
 - A port in use: give each configuration running at the same time its own `CUBISM53_BRIDGE_PORT`.
@@ -242,13 +241,13 @@ All tool names start with `cubism_native_`.
 - Edits target a document UID. Save-as and export operations require a new path inside the workspace. Native undo also includes manual edits made in the editor.
 - Batch rendering and runtime package export require `request_id`. The same applies to `reimport_psd` and `export_runtime_model` with `execution=job`. Poll with `job_status`. A bridge session retains the 256 most recent completed jobs for up to 24 hours. Reusing a request ID with identical arguments returns the existing job during that period. The most recent 4,096 expiration markers are kept for up to seven days. Once a job record expires, check the document or output before assigning a new ID to a job that needs to run again.
 - Job status uses a separate channel. Ordinary requests can return a retryable busy error when their queue is full. If a synchronous edit times out after starting, check the document or output before retrying.
-- `export_runtime_model` and `export_runtime_package` export with the settings the model keeps from the editor's export dialog (hidden parts and ArtMeshes, texture scale, pixels per unit, origin), or with the dialog's defaults when the model keeps none. `export_hidden_parts` and `export_hidden_meshes` override the two options of the same meaning, and the result lists the settings applied and the time each stage took. The editor composes every atlas page during an export and its window does not respond meanwhile, so export a model with large atlas pages with `execution=job`.
+- `export_runtime_model` and `export_runtime_package` export with the settings the model keeps from the editor's export dialog (hidden parts and ArtMeshes, texture scale, pixels per unit, origin, and in 5.3.05 whether the `.cdi3.json` lists the ArtMeshes), or with the dialog's defaults when the model keeps none. `export_hidden_parts` and `export_hidden_meshes` override the two options of the same meaning, and the result lists the settings applied and the time each stage took. The editor composes every atlas page during an export and its window does not respond meanwhile, so export a model with large atlas pages with `execution=job`.
 - An export makes the editor's JVM grow its heap by several gigabytes, and with its default settings the JVM keeps that heap after the export. When the adapter is loaded it lowers the JVM's `MinHeapFreeRatio` to 10 and `MaxHeapFreeRatio` to 30 (a ratio that is already lower stays as it is), and after each runtime export it runs two garbage collections two seconds apart, which return the heap the export took to the system. The two ratios stay in effect until the editor quits.
 - A texture atlas conflict is tested on pixels. Two materials overlap when visible pixels of one (alpha of 8 or more out of 255) lie inside the triangles that sample the other; a material is off its page when visible or sampled pixels lie beyond the page. Each conflict reports its pixel count and bounds. Runtime export preflight blocks on conflicts, and the `place` and `resize_page` actions of `edit_texture_atlas` accept `preflight=true` to report them before applying. Materials sampled only by hidden ArtMeshes need no atlas placement.
-- `compare_runtime_models` takes two `.model3.json` (or `.moc3`) files inside the workspace and matches objects by ID: canvas, parameters, parts, deformers, ArtMeshes, and glues, with hierarchy, keys, keyform shapes, opacities, draw orders, colors, masks, and triangles. Objects keyed on the same parameters with other keys are listed under `keys_changed`, with whether their keyforms at the shared keys are identical. With `compare_textures=true` it also compares the atlas pixels inside each ArtMesh's triangles, following materials that moved on the atlas. `identical_except_changed_keys` sums the result up. The same comparison runs from a shell: `python -m bridge.moc3 <OLD_MODEL3_JSON> <NEW_MODEL3_JSON> [--no-textures]`.
+- `compare_runtime_models` takes two `.model3.json` (or `.moc3`) files inside the workspace and matches objects by ID: canvas, parameters, parts, deformers, ArtMeshes, and glues, with hierarchy, keys, keyform shapes, opacities, draw orders, colors, masks, and triangles. Objects keyed on the same parameters with other keys are listed under `keys_changed`, with whether their keyforms at the shared keys are identical. With `compare_textures=true` it also compares the atlas pixels inside each ArtMesh's triangles, following materials that moved on the atlas. Parts that hold nothing and are in one model only are listed under `empty_only_in_old` and `empty_only_in_new` and count as no difference, since editor builds differ in which empty parts they export. `identical_except_changed_keys` sums the result up. The same comparison runs from a shell: `python -m bridge.moc3 <OLD_MODEL3_JSON> <NEW_MODEL3_JSON> [--no-textures]`.
 - Use `plan_psd_reimport` to check for conflicts before reimporting. Existing objects for missing layers stay in the model. When a restored layer uniquely matches a historical layer from the same PSD source, reimport updates the original material. To resolve a conflict, put the selected candidate's `key` in `layer_map` and run preflight again. Historical keys have the form `source_GUID:layer_key`. Use `new` as the mapping value to create a layer explicitly.
 - Call `edit_batch` with `mode=plan`, then submit the same edits with `plan_id`. The tool checks part moves in sequence. Changes to relevant document state invalidate the plan.
-- The native 5.3.03 SDK exporter omits ArtPaths. `export_runtime_package` blocks models with visible ArtPaths or ArtPaths that clip other objects. `export_runtime_model` reports omissions as warnings.
+- The native SDK exporter omits ArtPaths. `export_runtime_package` blocks models with visible ArtPaths or ArtPaths that clip other objects. `export_runtime_model` reports omissions as warnings.
 - `preflight_runtime_export`, `export_runtime_model`, and `export_runtime_package` take `target_version="5.0"` or `"5.3"` (default 5.3). An export checks the format of the MOC3 it wrote and returns it as `moc_version`. The 5.0 target refuses parts rendered offscreen and blend modes beyond normal, add, and multiply.
 - `simulate_physics(execution="job", compact=true)` and `job_status(compact=true)` return only the state and the frame count; page through the frames with `job_status`. With `compact=true`, `batch_edit_timeline` and `remove_timeline_keys` return only the keys written or removed.
 - A pose comparison checks the baseline PNG against the SHA-256 in its manifest, and reports the result as `baseline_sha256_verified`.
@@ -269,19 +268,35 @@ All tool names start with `cubism_native_`.
 
 On Windows the interpreter is `.\.venv\Scripts\python.exe`. The tests use temporary local ports to exercise stdio tool discovery, structured errors, and preview re-registration through the official protocol, and build synthetic MOC3 files for the comparison.
 
-For a live smoke test, start an isolated blank editor session, set `CUBISM53_EDITOR_PID`, `CUBISM53_WORKSPACE`, `CUBISM53_BRIDGE_STATE`, and a dedicated `CUBISM53_BRIDGE_PORT`, then run `tests/native_smoke.py` with the same interpreter. It works on generated temporary images and models. The regression record of the two Windows builds (portable setup, batch editing, PSD reimport, Glue search performance) is in [`VALIDATION.md`](VALIDATION.md) (Chinese).
+For a live smoke test, start an isolated blank editor session, set `CUBISM53_EDITOR_PID`, `CUBISM53_WORKSPACE`, `CUBISM53_BRIDGE_STATE`, and a dedicated `CUBISM53_BRIDGE_PORT`, then run `tests/native_smoke.py` with the same interpreter. It works on generated temporary images and models. The regression record of 5.3.03 and 5.3.04 on Windows (portable setup, batch editing, PSD reimport, Glue search performance) is in [`VALIDATION.md`](VALIDATION.md) (Chinese).
+
+Two more checks:
+
+```bash
+.venv/bin/python tests/live_model_check.py --model <CMO3> --baseline <MODEL3_JSON>
+.venv/bin/python tests/symbol_check.py <SUPPORTED_LIB_DIR> <OTHER_LIB_DIR>
+```
+
+- `live_model_check.py` works in a running editor that has no open documents: it opens a copy of the model, edits it, undoes each edit, saves it under a new name, exports it, and compares the export with `<MODEL3_JSON>`, an export of the same file from another editor build. Both paths may lie outside the workspace; the results go into a new folder inside `CUBISM53_WORKSPACE`.
+- `symbol_check.py` starts no editor. It tells which editor classes the adapter uses have moved or changed between two builds. Each argument is the folder that holds a build's `Live2D_Cubism.jar`.
 
 ## Compatibility
 
-Supported editor builds, identified by the SHA-256 of the Windows `Live2D_Cubism.jar`:
+Supported editor builds, identified by the SHA-256 of `Live2D_Cubism.jar`, which is the same on Windows and on macOS (Apple silicon):
 
 | Build | `Live2D_Cubism.jar` SHA-256 |
 | --- | --- |
 | 5.3.03 | `bd0a23b9f21a56271d31e6f7f5aed0202661c4fe12444469d093bcdeb4cbf166` |
 | 5.3.04 | `c9bb3e9960bf49908a531b7010421c393a8dd5f9376745eb6fdb273f41a1cf5d` |
+| 5.3.05 | `8017d699d5fb77c5c6716bbb91c5c1d6945407416ca486ea6cf5f0a07056834b` |
+
+An editor warns before it opens a file saved by a newer build, also when `open_project` opens it, and opens the file only after the warning is confirmed in its window.
 
 Tested on:
 
+- macOS 27.2.1 (Apple M5 Max)
+  - Live2D Cubism Editor 5.3.05 for macOS
+  - OpenJDK 25.0.5.1, Python 3.13.18, `mcp` 1.30.0
 - macOS 15.7.9 (Apple M4)
   - Live2D Cubism Editor 5.3.03 for macOS, with `CUBISM53_EDITOR_BUILD=5.3.03`
   - OpenJDK 25.0.5.1, Python 3.13.18, `mcp` 1.30.0

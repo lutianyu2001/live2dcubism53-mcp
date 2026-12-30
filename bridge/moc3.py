@@ -325,6 +325,17 @@ def _compare_textures(old: Moc3, new: Moc3, old_pages: list[Path], new_pages: li
             'largest_difference_scale': '0-255, premultiplied color or alpha'}
 
 
+def _empty_parts(model: Moc3) -> set[str]:
+    """The parts that hold no mesh and no deformer, not even in a part below them."""
+    used = set()
+    for item in (*model.meshes.values(), *model.deformers.values()):
+        part = item['parent_part']
+        while part is not None and part not in used:
+            used.add(part)
+            part = model.parts[part]['parent_part']
+    return set(model.parts) - used
+
+
 def compare(old_path: Path, new_path: Path, textures: bool = True) -> dict:
     """Compare two runtime models given as .model3.json files, or two .moc3 files (then without textures)."""
     old, old_pages, old_files = _model(Path(old_path))
@@ -345,6 +356,11 @@ def compare(old_path: Path, new_path: Path, textures: bool = True) -> dict:
                                'same_order': old.draw_order_objects == new.draw_order_objects},
         'same_id_order': {kind: old.order[kind] == new.order[kind] for kind in old.order},
     }
+    # Cubism 5.3.05 exports some empty parts that 5.3.03 leaves out: they are listed apart and count as no difference.
+    for side, model in (('only_in_old', old), ('only_in_new', new)):
+        empty, names = _empty_parts(model), report['parts'][side]
+        report['parts']['empty_' + side] = [name for name in names if name in empty]
+        report['parts'][side] = [name for name in names if name not in empty]
     files = {}
     for name in sorted(set(old_files) | set(new_files)):
         if name in old_files and name in new_files:

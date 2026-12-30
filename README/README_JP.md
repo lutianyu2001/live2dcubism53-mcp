@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Live2D Cubism 5.3 MCP は、Windows、macOS、Linux（Wine 経由）で Live2D Cubism Editor 5.3.03 と 5.3.04 を操作する MCP stdio サーバーです。96 個のツールが、起動中のエディタのプロセス内でモデリング、アニメーション、物理演算、レンダリング、書き出しの各機能を呼び出します。書き出したランタイムモデルの比較は、エディタなしで行えます。キャンバスのプレビューには Cubism 公式のローカル WebSocket API を使用します。
+Live2D Cubism 5.3 MCP は、Windows、macOS、Linux（Wine 経由）で Live2D Cubism Editor 5.3.03、5.3.04、5.3.05 を操作する MCP stdio サーバーです。96 個のツールが、起動中のエディタのプロセス内でモデリング、アニメーション、物理演算、レンダリング、書き出しの各機能を呼び出します。書き出したランタイムモデルの比較は、エディタなしで行えます。キャンバスのプレビューには Cubism 公式のローカル WebSocket API を使用します。
 
 このプロジェクトは、[@OranImp](https://github.com/OranImp) による [cubism53-native-mcp](https://github.com/OranImp/cubism53-native-mcp) のフォークで、主にメンテナー個人が macOS で使うために保守しています。最も多くテストしているプラットフォームも macOS です。
 
@@ -35,7 +35,7 @@ Live2D Cubism 5.3 MCP は、Windows、macOS、Linux（Wine 経由）で Live2D C
 
 ## 前提条件
 
-- Live2D Cubism Editor 5.3.03 または 5.3.04（別途インストール）
+- Live2D Cubism Editor 5.3.03、5.3.04、5.3.05 のいずれか（別途インストール。macOS 27 では 5.3.05 が必要）
 - Python ≥3.11
 - JDK ≥17（アダプターは Java 17 向けにコンパイルされます）
 - Linux のみ：Wine と、Wine プレフィックスにインストールした Windows 版エディタ
@@ -84,7 +84,6 @@ Python パッケージ（`requirements.txt` からインストール）：
 
 3. プラットフォームごとの手順：
 
-   - **macOS**：macOS 版エディタの `Live2D_Cubism.jar` はチェックサムが Windows 版と異なるため、サーバーの環境変数でビルドを指定します。指定は `"CUBISM53_EDITOR_BUILD": "5.3.03"`（または `"5.3.04"`）です。
    - **Linux**：エディタをアダプター付きで起動する必要があります。[Linux（Wine）](#linuxwine) を参照してください。
    - **Windows**：`launcher.py setup` が各クライアント用の設定を生成します。[Windows のセットアップ](#windows-のセットアップ) を参照してください。
 
@@ -92,11 +91,11 @@ Python パッケージ（`requirements.txt` からインストール）：
 
 ### Windows ポータブル版
 
-ポータブル版は、CPython、MCP の依存パッケージ、両ビルド用のビルド済みアダプター、Attach モジュールを含む Java ランタイムを収めた ZIP です。セットアップと起動はオフラインで行えます。Windows x64 上で、公式の CPython 3.13.17 Windows x64 組み込み用 ZIP、Eclipse Temurin JDK 17.0.19+10、対応する両ビルドのエディタ、`portable/wheels-win-x64.txt` に記載されたハッシュ固定の wheel からビルドします。
+ポータブル版は、CPython、MCP の依存パッケージ、対応する全ビルド用のビルド済みアダプター、Attach モジュールを含む Java ランタイムを収めた ZIP です。セットアップと起動はオフラインで行えます。Windows x64 上で、公式の CPython 3.13.17 Windows x64 組み込み用 ZIP、Eclipse Temurin JDK 17.0.19+10、対応する全ビルドのエディタ、`portable/wheels-win-x64.txt` に記載されたハッシュ固定の wheel からビルドします。
 
 ```powershell
 python -m pip download --require-hashes --no-deps --only-binary=:all: --platform win_amd64 --implementation cp --python-version 3.13 --abi cp313 -r portable/wheels-win-x64.txt -d wheelhouse
-python portable/build.py --python-zip <PYTHON_EMBED_ZIP> --wheelhouse wheelhouse --editor-home <EDITOR_HOME_5_3_03> --editor-home <EDITOR_HOME_5_3_04> --output dist/Cubism53-Native-MCP-win-x64.zip
+python portable/build.py --python-zip <PYTHON_EMBED_ZIP> --wheelhouse wheelhouse --editor-home <EDITOR_HOME_5_3_03> --editor-home <EDITOR_HOME_5_3_04> --editor-home <EDITOR_HOME_5_3_05> --output dist/Cubism53-Native-MCP-win-x64.zip
 ```
 
 ZIP と SHA-256 ファイルが生成されます。同梱されるランタイムとそのライセンスは [`portable/THIRD_PARTY.md`](../portable/THIRD_PARTY.md) に記載されており、同じファイルがポータブル版のルートにも置かれます。ポータブル版を使うには、今後も使用するディレクトリに展開して `Setup.cmd` を実行します。オプションは [Windows のセットアップ](#windows-のセットアップ) の `launcher.py setup` と同じです。
@@ -112,7 +111,7 @@ Cubism Editor を起動し、クライアントから `cubism_native_connect` �
 | 環境変数 | 用途 |
 | --- | --- |
 | `CUBISM53_EDITOR_HOME` | Cubism Editor のインストール先。 |
-| `CUBISM53_EDITOR_BUILD` | エディタの JAR のチェックサムが表にない場合に、そのクラスがどのビルド（`5.3.03` または `5.3.04`）のものかを指定します。macOS では必要です。 |
+| `CUBISM53_EDITOR_BUILD` | エディタの JAR のチェックサムが[互換性](#互換性)の表にない場合に、そのクラスがどの対応ビルド（`5.3.05` など）のものかを指定します。チェックサムが表にある場合は不要です。 |
 | `CUBISM53_JDK_HOME` | アダプターのビルドとアタッチを行う JDK。省略時は `JAVA_HOME` と `PATH` を確認します。 |
 | `CUBISM53_WORKSPACE` | ファイル操作の基準となる作業ディレクトリ。既定値はリポジトリです。 |
 | `CUBISM53_BRIDGE_STATE` | ブリッジの状態とトークンを保存するディレクトリ。既定では `Cubism53MCP/source-state` 以下にソースディレクトリごとの保存先を使用します。その場所は `%LOCALAPPDATA%`（Windows）、`~/Library/Application Support`（macOS）、`$XDG_STATE_HOME`（Linux、既定値は `~/.local/state`）です。 |
@@ -162,7 +161,7 @@ Windows では、`launcher.py setup` がエディタを検出し（起動中の�
 
 ### トラブルシューティング
 
-- `Unsupported Cubism editor JAR`：エディタの JAR のチェックサムが表にありません。`CUBISM53_EDITOR_HOME` に対応するインストール先を指定してください。JAR のクラスが対応ビルドのものである場合（macOS）は、`CUBISM53_EDITOR_BUILD` を設定します。
+- `Unsupported Cubism editor JAR`：エディタの JAR のチェックサムが表にありません。`CUBISM53_EDITOR_HOME` に対応するインストール先を指定してください。JAR のクラスが対応ビルドのものである場合は、`CUBISM53_EDITOR_BUILD` を設定します。
 - `Expected one running Cubism`：条件に合うエディタのプロセスが存在しないか、複数存在します。エディタを起動するか、`CUBISM53_EDITOR_PID` を設定します。
 - `No bridge in a running editor`（Linux）：エディタがアダプターなしで起動されています。`python -m bridge.wine` で起動してください。
 - ポートが使用中：同時に使う設定ごとに異なる `CUBISM53_BRIDGE_PORT` を指定します。
@@ -242,13 +241,13 @@ Windows では、`launcher.py setup` がエディタを検出し（起動中の�
 - 編集対象はドキュメント UID で指定します。別名保存と書き出しには、作業ディレクトリ内の新しいパスを指定します。取り消しの対象にはエディタ上の手動操作も含まれます。
 - 一括レンダリングとランタイムパッケージの書き出しには `request_id` が必要です。`reimport_psd` と `export_runtime_model` で `execution=job` を指定する場合も同様です。進捗は `job_status` で確認できます。完了したジョブは直近 256 件まで、最長 24 時間保持されます。保持期間内に同じ引数とリクエスト ID を指定すると、既存のジョブが返ります。有効期限切れの記録は直近 4,096 件まで、最長 7 日間保持されます。ジョブの記録が期限切れになった場合は、ドキュメントや成果物を確認し、再実行が必要なジョブに新しい ID を指定してください。
 - ジョブの状態確認には専用チャネルを使用します。通常のリクエストが混み合うと、再試行可能なビジーエラーが返る場合があります。処理開始後に同期編集がタイムアウトした場合は、ドキュメントや成果物の状態を確認してから再試行します。
-- `export_runtime_model` と `export_runtime_package` は、モデルに保存されているエディタの書き出しダイアログの設定（非表示のパーツとアートメッシュ、テクスチャの縮尺、1 ユニットあたりのピクセル数、原点）で書き出します。モデルに設定が保存されていない場合は、ダイアログの既定値を使います。`export_hidden_parts` と `export_hidden_meshes` は同じ意味の 2 つのオプションを上書きし、結果には適用した設定と各段階の所要時間が含まれます。書き出し中はエディタがアトラスの全ページを合成し、その間ウィンドウは応答しません。アトラスのページが大きいモデルは `execution=job` で書き出してください。
+- `export_runtime_model` と `export_runtime_package` は、モデルに保存されているエディタの書き出しダイアログの設定（非表示のパーツとアートメッシュ、テクスチャの縮尺、1 ユニットあたりのピクセル数、原点、5.3.05 では `.cdi3.json` にアートメッシュを含めるかどうか）で書き出します。モデルに設定が保存されていない場合は、ダイアログの既定値を使います。`export_hidden_parts` と `export_hidden_meshes` は同じ意味の 2 つのオプションを上書きし、結果には適用した設定と各段階の所要時間が含まれます。書き出し中はエディタがアトラスの全ページを合成し、その間ウィンドウは応答しません。アトラスのページが大きいモデルは `execution=job` で書き出してください。
 - 書き出しを行うと、エディタの JVM はヒープを数 GB 広げます。JVM の既定の設定では、書き出しが終わってもこのヒープはシステムに返されません。アダプタは読み込まれたときに JVM の `MinHeapFreeRatio` を 10、`MaxHeapFreeRatio` を 30 に下げ（すでにそれより低い比率はそのままにします）、ランタイム書き出しが終わるたびに2 秒の間隔を空けてガベージコレクションを 2 回実行して、書き出しで使ったヒープをシステムに返します。この 2 つの比率は、エディタを終了するまで有効です。
 - テクスチャアトラスの競合はピクセル単位で判定します。あるマテリアルの可視ピクセル（アルファ値が 255 段階で 8 以上）が、別のマテリアルをサンプリングする三角形の内側にある場合、両者は重なっています。可視ピクセルまたはサンプリングされるピクセルがページの外にある場合、そのマテリアルはページからはみ出しています。各競合にはピクセル数と範囲が含まれます。ランタイム書き出しの事前確認は競合があると中断します。`edit_texture_atlas` の `place` と `resize_page` では、`preflight=true` で適用前に競合を確認できます。非表示のアートメッシュだけがサンプリングするマテリアルには、アトラス上の配置は不要です。
-- `compare_runtime_models` には作業ディレクトリ内の 2 つの `.model3.json`（または `.moc3`）を指定します。キャンバス、パラメータ、パーツ、デフォーマ、アートメッシュ、グルーを ID で対応付け、階層、キー、キーフォームの形状、不透明度、描画順、色、マスク、三角形を比較します。同じパラメータにバインドされていてキーが異なるオブジェクトは `keys_changed` に入り、共通のキーでキーフォームが一致するかどうかも示されます。`compare_textures=true` では、各アートメッシュの三角形の内側にあるアトラスのピクセルも比較し、アトラス上で移動したマテリアルにも対応します。`identical_except_changed_keys` が全体の結論です。同じ比較はシェルからも実行できます。コマンドは `python -m bridge.moc3 <OLD_MODEL3_JSON> <NEW_MODEL3_JSON> [--no-textures]` です。
+- `compare_runtime_models` には作業ディレクトリ内の 2 つの `.model3.json`（または `.moc3`）を指定します。キャンバス、パラメータ、パーツ、デフォーマ、アートメッシュ、グルーを ID で対応付け、階層、キー、キーフォームの形状、不透明度、描画順、色、マスク、三角形を比較します。同じパラメータにバインドされていてキーが異なるオブジェクトは `keys_changed` に入り、共通のキーでキーフォームが一致するかどうかも示されます。`compare_textures=true` では、各アートメッシュの三角形の内側にあるアトラスのピクセルも比較し、アトラス上で移動したマテリアルにも対応します。片方だけにある空のパーツは `empty_only_in_old` と `empty_only_in_new` に入り、差分とは見なしません。書き出される空のパーツがエディタのビルドごとに異なるためです。`identical_except_changed_keys` が全体の結論です。同じ比較はシェルからも実行できます。コマンドは `python -m bridge.moc3 <OLD_MODEL3_JSON> <NEW_MODEL3_JSON> [--no-textures]` です。
 - PSD の再読み込み前に `plan_psd_reimport` で競合を確認します。見つからないレイヤーに対応する既存のオブジェクトは保持されます。復帰したレイヤーが同じ PSD の履歴と一意に対応する場合は、元のマテリアルを更新します。競合を解消するには候補の `key` を `layer_map` に入れてもう一度事前確認します。履歴のキーは `ソースGUID:レイヤーキー` の形式です。新しいレイヤーとして作成する場合は、対応先に `new` を指定します。
 - `edit_batch` では `mode=plan` で計画を作り、同じ編集内容と `plan_id` を送信して適用します。パーツの移動は指定した順番で検証されます。関連するドキュメントの状態が変わると計画は無効になります。
-- 5.3.03 のエディタの SDK 書き出しではアートパスが省略されます。表示中のアートパスやクリッピングに使われるアートパスがあるモデルは、`export_runtime_package` で書き出しが中断されます。`export_runtime_model` では省略に関する警告が返ります。
+- エディタの SDK 書き出しではアートパスが省略されます。表示中のアートパスやクリッピングに使われるアートパスがあるモデルは、`export_runtime_package` で書き出しが中断されます。`export_runtime_model` では省略に関する警告が返ります。
 - `preflight_runtime_export`、`export_runtime_model`、`export_runtime_package` では `target_version="5.0"` または `"5.3"` を指定できます（既定値は 5.3）。書き出した MOC3 の形式を検証し、`moc_version` として返します。5.0 を指定した場合、パーツのオフスクリーン描画や、通常・加算・乗算以外のブレンドモードを使うモデルは拒否されます。
 - `simulate_physics(execution="job", compact=true)` と `job_status(compact=true)` は状態とフレーム数だけを返します。フレームの内容は `job_status` のページ指定で取得します。`batch_edit_timeline` と `remove_timeline_keys` で `compact=true` を指定すると、書き込んだキーや削除したキーだけが返ります。
 - ポーズ比較では、マニフェストに記録された SHA-256 で比較元の PNG を検証し、結果を `baseline_sha256_verified` で返します。
@@ -269,19 +268,35 @@ Windows では、`launcher.py setup` がエディタを検出し（起動中の�
 
 Windows ではインタープリターが `.\.venv\Scripts\python.exe` になります。テストでは一時ローカルポートを使い、stdio のツール検出、構造化されたエラー、公式プレビュープロトコルによる再登録を確認します。比較機能のテストでは、合成した MOC3 ファイルを生成します。
 
-実機のスモークテストでは、分離した空のエディタセッションを起動し、`CUBISM53_EDITOR_PID`、`CUBISM53_WORKSPACE`、`CUBISM53_BRIDGE_STATE`、専用の `CUBISM53_BRIDGE_PORT` を設定して、同じインタープリターで `tests/native_smoke.py` を実行します。一時生成した画像とモデルだけを扱います。2 つの Windows ビルドの回帰記録（ポータブル版のセットアップ、一括編集、PSD 再読み込み、グルー検索の性能）は [`VALIDATION.md`](../VALIDATION.md)（中国語）にあります。
+実機のスモークテストでは、分離した空のエディタセッションを起動し、`CUBISM53_EDITOR_PID`、`CUBISM53_WORKSPACE`、`CUBISM53_BRIDGE_STATE`、専用の `CUBISM53_BRIDGE_PORT` を設定して、同じインタープリターで `tests/native_smoke.py` を実行します。一時生成した画像とモデルだけを扱います。Windows での 5.3.03 と 5.3.04 の回帰記録（ポータブル版のセットアップ、一括編集、PSD 再読み込み、グルー検索の性能）は [`VALIDATION.md`](../VALIDATION.md)（中国語）にあります。
+
+ほかに 2 つの検査があります。
+
+```bash
+.venv/bin/python tests/live_model_check.py --model <CMO3> --baseline <MODEL3_JSON>
+.venv/bin/python tests/symbol_check.py <SUPPORTED_LIB_DIR> <OTHER_LIB_DIR>
+```
+
+- `live_model_check.py` は、ドキュメントを開いていない起動中のエディタで実行します。モデルのコピーを開き、編集と取り消しを行い、別名で保存して書き出し、その結果を `<MODEL3_JSON>` と比較します。`<MODEL3_JSON>` は、同じファイルを別のビルドのエディタで書き出したものです。どちらのパスもワークスペースの外でかまいません。結果は `CUBISM53_WORKSPACE` 内の新しいフォルダーに保存されます。
+- `symbol_check.py` はエディタを起動しません。アダプターが使うエディタのクラスのうち、2 つのビルドの間で名前や内容が変わったものを表示します。引数はどちらも `Live2D_Cubism.jar` があるフォルダーです。
 
 ## 互換性
 
-対応するエディタのビルドは、Windows 版 `Live2D_Cubism.jar` の SHA-256 で識別します。
+対応するエディタのビルドは、`Live2D_Cubism.jar` の SHA-256 で識別します。チェックサムは Windows 版と macOS 版（Apple シリコン）で同じです。
 
 | ビルド | `Live2D_Cubism.jar` の SHA-256 |
 | --- | --- |
 | 5.3.03 | `bd0a23b9f21a56271d31e6f7f5aed0202661c4fe12444469d093bcdeb4cbf166` |
 | 5.3.04 | `c9bb3e9960bf49908a531b7010421c393a8dd5f9376745eb6fdb273f41a1cf5d` |
+| 5.3.05 | `8017d699d5fb77c5c6716bbb91c5c1d6945407416ca486ea6cf5f0a07056834b` |
+
+より新しいビルドで保存したファイルを開くと、エディタは警告を表示します。`open_project` で開く場合も同じで、エディタのウィンドウで確認してからファイルが開きます。
 
 テスト環境：
 
+- macOS 27.2.1（Apple M5 Max）
+  - Live2D Cubism Editor 5.3.05 macOS 版
+  - OpenJDK 25.0.5.1、Python 3.13.18、`mcp` 1.30.0
 - macOS 15.7.9（Apple M4）
   - Live2D Cubism Editor 5.3.03 macOS 版（`CUBISM53_EDITOR_BUILD=5.3.03` を設定）
   - OpenJDK 25.0.5.1、Python 3.13.18、`mcp` 1.30.0
